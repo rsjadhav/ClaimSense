@@ -1,0 +1,602 @@
+[
+ {
+  "policy_number": "MOT-308496",
+  "customer_id": "C-10000",
+  "product": "MOTOR",
+  "inception_date": "2026-07-15",
+  "expiry_date": "2027-07-14",
+  "sum_insured": 480000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-498591",
+  "customer_id": "C-10001",
+  "product": "MOTOR",
+  "inception_date": "2026-03-09",
+  "expiry_date": "2027-03-08",
+  "sum_insured": 350000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-377746",
+  "customer_id": "C-10002",
+  "product": "TRAVEL",
+  "inception_date": "2025-12-07",
+  "expiry_date": "2026-12-06",
+  "sum_insured": 150000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-265840",
+  "customer_id": "C-10003",
+  "product": "MOTOR",
+  "inception_date": "2026-02-11",
+  "expiry_date": "2027-02-10",
+  "sum_insured": 350000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-598369",
+  "customer_id": "C-10004",
+  "product": "MOTOR",
+  "inception_date": "2025-11-06",
+  "expiry_date": "2026-11-05",
+  "sum_insured": 480000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-922733",
+  "customer_id": "C-10005",
+  "product": "HOME",
+  "inception_date": "2026-01-11",
+  "expiry_date": "2027-01-10",
+  "sum_insured": 1200000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-274389",
+  "customer_id": "C-10006",
+  "product": "HOME",
+  "inception_date": "2025-11-16",
+  "expiry_date": "2026-11-15",
+  "sum_insured": 300000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-184002",
+  "customer_id": "C-10007",
+  "product": "TRAVEL",
+  "inception_date": "2026-08-11",
+  "expiry_date": "2027-08-10",
+  "sum_insured": 400000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-465962",
+  "customer_id": "C-10008",
+  "product": "HOME",
+  "inception_date": "2026-09-27",
+  "expiry_date": "2027-09-26",
+  "sum_insured": 800000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-178898",
+  "customer_id": "C-10009",
+  "product": "HOME",
+  "inception_date": "2026-01-26",
+  "expiry_date": "2027-01-25",
+  "sum_insured": 300000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-956253",
+  "customer_id": "C-10010",
+  "product": "MOTOR",
+  "inception_date": "2026-07-03",
+  "expiry_date": "2027-07-02",
+  "sum_insured": 850000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-552248",
+  "customer_id": "C-10011",
+  "product": "MOTOR",
+  "inception_date": "2026-01-01",
+  "expiry_date": "2026-12-31",
+  "sum_insured": 350000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-640490",
+  "customer_id": "C-10012",
+  "product": "MOTOR",
+  "inception_date": "2026-09-22",
+  "expiry_date": "2027-09-21",
+  "sum_insured": 480000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-567574",
+  "customer_id": "C-10013",
+  "product": "MOTOR",
+  "inception_date": "2026-03-22",
+  "expiry_date": "2027-03-21",
+  "sum_insured": 850000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-907189",
+  "customer_id": "C-10014",
+  "product": "HOME",
+  "inception_date": "2026-08-18",
+  "expiry_date": "2027-08-17",
+  "sum_insured": 1200000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-975467",
+  "customer_id": "C-10015",
+  "product": "MOTOR",
+  "inception_date": "2025-10-23",
+  "expiry_date": "2026-10-22",
+  "sum_insured": 620000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-720859",
+  "customer_id": "C-10016",
+  "product": "MOTOR",
+  "inception_date": "2026-02-18",
+  "expiry_date": "2027-02-17",
+  "sum_insured": 850000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-392477",
+  "customer_id": "C-10017",
+  "product": "TRAVEL",
+  "inception_date": "2026-03-13",
+  "expiry_date": "2027-03-12",
+  "sum_insured": 150000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-524045",
+  "customer_id": "C-10018",
+  "product": "HOME",
+  "inception_date": "2026-07-24",
+  "expiry_date": "2027-07-23",
+  "sum_insured": 800000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-114835",
+  "customer_id": "C-10019",
+  "product": "HOME",
+  "inception_date": "2026-06-10",
+  "expiry_date": "2027-06-09",
+  "sum_insured": 500000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-725084",
+  "customer_id": "C-10020",
+  "product": "HOME",
+  "inception_date": "2026-08-11",
+  "expiry_date": "2027-08-10",
+  "sum_insured": 1200000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-220351",
+  "customer_id": "C-10021",
+  "product": "TRAVEL",
+  "inception_date": "2026-09-24",
+  "expiry_date": "2027-09-23",
+  "sum_insured": 250000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-783157",
+  "customer_id": "C-10022",
+  "product": "HOME",
+  "inception_date": "2025-09-15",
+  "expiry_date": "2026-09-14",
+  "sum_insured": 1200000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-563513",
+  "customer_id": "C-10023",
+  "product": "TRAVEL",
+  "inception_date": "2025-09-16",
+  "expiry_date": "2026-09-15",
+  "sum_insured": 400000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-925981",
+  "customer_id": "C-10024",
+  "product": "MOTOR",
+  "inception_date": "2026-06-18",
+  "expiry_date": "2027-06-17",
+  "sum_insured": 620000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-986088",
+  "customer_id": "C-10025",
+  "product": "HOME",
+  "inception_date": "2026-07-13",
+  "expiry_date": "2027-07-12",
+  "sum_insured": 800000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-414012",
+  "customer_id": "C-10026",
+  "product": "TRAVEL",
+  "inception_date": "2026-09-08",
+  "expiry_date": "2027-09-07",
+  "sum_insured": 400000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-673149",
+  "customer_id": "C-10027",
+  "product": "MOTOR",
+  "inception_date": "2026-08-13",
+  "expiry_date": "2027-08-12",
+  "sum_insured": 850000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-707727",
+  "customer_id": "C-10028",
+  "product": "MOTOR",
+  "inception_date": "2026-06-28",
+  "expiry_date": "2027-06-27",
+  "sum_insured": 620000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-229592",
+  "customer_id": "C-10029",
+  "product": "HOME",
+  "inception_date": "2025-10-21",
+  "expiry_date": "2026-10-20",
+  "sum_insured": 800000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-203831",
+  "customer_id": "C-10030",
+  "product": "HOME",
+  "inception_date": "2025-09-20",
+  "expiry_date": "2026-09-19",
+  "sum_insured": 1200000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-251716",
+  "customer_id": "C-10031",
+  "product": "MOTOR",
+  "inception_date": "2026-05-20",
+  "expiry_date": "2027-05-19",
+  "sum_insured": 1100000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-546980",
+  "customer_id": "C-10032",
+  "product": "MOTOR",
+  "inception_date": "2026-10-10",
+  "expiry_date": "2027-10-09",
+  "sum_insured": 350000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-201255",
+  "customer_id": "C-10033",
+  "product": "TRAVEL",
+  "inception_date": "2026-09-17",
+  "expiry_date": "2027-09-16",
+  "sum_insured": 250000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-701987",
+  "customer_id": "C-10034",
+  "product": "TRAVEL",
+  "inception_date": "2026-08-13",
+  "expiry_date": "2027-08-12",
+  "sum_insured": 250000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-544611",
+  "customer_id": "C-10035",
+  "product": "TRAVEL",
+  "inception_date": "2026-07-06",
+  "expiry_date": "2027-07-05",
+  "sum_insured": 400000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-235461",
+  "customer_id": "C-10036",
+  "product": "TRAVEL",
+  "inception_date": "2026-11-03",
+  "expiry_date": "2027-11-02",
+  "sum_insured": 150000,
+  "deductible": 0,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-425346",
+  "customer_id": "C-10037",
+  "product": "TRAVEL",
+  "inception_date": "2026-10-02",
+  "expiry_date": "2027-10-01",
+  "sum_insured": 250000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-720148",
+  "customer_id": "C-10038",
+  "product": "MOTOR",
+  "inception_date": "2026-07-24",
+  "expiry_date": "2027-07-23",
+  "sum_insured": 850000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-490963",
+  "customer_id": "C-10039",
+  "product": "HOME",
+  "inception_date": "2025-12-11",
+  "expiry_date": "2026-12-10",
+  "sum_insured": 500000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-803024",
+  "customer_id": "C-10040",
+  "product": "MOTOR",
+  "inception_date": "2026-05-25",
+  "expiry_date": "2027-05-24",
+  "sum_insured": 1100000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-921874",
+  "customer_id": "C-10041",
+  "product": "TRAVEL",
+  "inception_date": "2026-05-27",
+  "expiry_date": "2027-05-26",
+  "sum_insured": 400000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-638289",
+  "customer_id": "C-10042",
+  "product": "TRAVEL",
+  "inception_date": "2026-08-24",
+  "expiry_date": "2027-08-23",
+  "sum_insured": 250000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-862560",
+  "customer_id": "C-10043",
+  "product": "HOME",
+  "inception_date": "2026-10-11",
+  "expiry_date": "2027-10-10",
+  "sum_insured": 500000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-592972",
+  "customer_id": "C-10044",
+  "product": "HOME",
+  "inception_date": "2025-12-22",
+  "expiry_date": "2026-12-21",
+  "sum_insured": 300000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-938171",
+  "customer_id": "C-10045",
+  "product": "HOME",
+  "inception_date": "2026-09-02",
+  "expiry_date": "2027-09-01",
+  "sum_insured": 800000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-770532",
+  "customer_id": "C-10046",
+  "product": "HOME",
+  "inception_date": "2026-08-24",
+  "expiry_date": "2027-08-23",
+  "sum_insured": 1200000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-505785",
+  "customer_id": "C-10047",
+  "product": "MOTOR",
+  "inception_date": "2026-10-14",
+  "expiry_date": "2027-10-13",
+  "sum_insured": 480000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-478427",
+  "customer_id": "C-10048",
+  "product": "HOME",
+  "inception_date": "2026-08-17",
+  "expiry_date": "2027-08-16",
+  "sum_insured": 1200000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-765905",
+  "customer_id": "C-10049",
+  "product": "TRAVEL",
+  "inception_date": "2026-04-13",
+  "expiry_date": "2027-04-12",
+  "sum_insured": 150000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-356773",
+  "customer_id": "C-10050",
+  "product": "MOTOR",
+  "inception_date": "2025-12-03",
+  "expiry_date": "2026-12-02",
+  "sum_insured": 620000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-705748",
+  "customer_id": "C-10051",
+  "product": "TRAVEL",
+  "inception_date": "2025-12-21",
+  "expiry_date": "2026-12-20",
+  "sum_insured": 250000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-483713",
+  "customer_id": "C-10052",
+  "product": "TRAVEL",
+  "inception_date": "2026-10-05",
+  "expiry_date": "2027-10-04",
+  "sum_insured": 250000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-449218",
+  "customer_id": "C-10053",
+  "product": "MOTOR",
+  "inception_date": "2026-07-12",
+  "expiry_date": "2027-07-11",
+  "sum_insured": 350000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-153849",
+  "customer_id": "C-10054",
+  "product": "TRAVEL",
+  "inception_date": "2025-12-16",
+  "expiry_date": "2026-12-15",
+  "sum_insured": 400000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-909489",
+  "customer_id": "C-10055",
+  "product": "TRAVEL",
+  "inception_date": "2026-03-12",
+  "expiry_date": "2027-03-11",
+  "sum_insured": 400000,
+  "deductible": 2000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-311883",
+  "customer_id": "C-10056",
+  "product": "HOME",
+  "inception_date": "2026-02-13",
+  "expiry_date": "2027-02-12",
+  "sum_insured": 1200000,
+  "deductible": 5000,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "MOT-138105",
+  "customer_id": "C-10057",
+  "product": "MOTOR",
+  "inception_date": "2026-07-20",
+  "expiry_date": "2027-07-19",
+  "sum_insured": 480000,
+  "deductible": 2500,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "TRA-520304",
+  "customer_id": "C-10058",
+  "product": "TRAVEL",
+  "inception_date": "2026-03-26",
+  "expiry_date": "2027-03-25",
+  "sum_insured": 150000,
+  "deductible": 0,
+  "currency": "INR"
+ },
+ {
+  "policy_number": "HOM-331577",
+  "customer_id": "C-10059",
+  "product": "HOME",
+  "inception_date": "2026-09-04",
+  "expiry_date": "2027-09-03",
+  "sum_insured": 800000,
+  "deductible": 5000,
+  "currency": "INR"
+ }
+]

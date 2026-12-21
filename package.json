@@ -1,0 +1,1 @@
+{"name":"claimsense-monorepo","private":true,"scripts":{"dev":"npm --prefix web run dev","build":"npm --prefix web run build","test":"uv run pytest -q && npm --prefix web test","data":"uv run python scripts/generate_claims_data.py","eval":"uv run python eval/harness.py --data-dir data --mode improved"},"engines":{"node":">=22.12.0"}}

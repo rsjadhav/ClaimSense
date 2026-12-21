@@ -1,0 +1,12 @@
+.venv/
+node_modules/
+dist/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+api/.env
+web/.env
+!.env.example
+!api/.env.example
+!web/.env.example

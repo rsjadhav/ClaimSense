@@ -1,0 +1,818 @@
+[
+ {
+  "customer_id": "C-10002",
+  "claim_id": "H-002-1",
+  "date": "2026-02-01",
+  "type": "TRAVEL",
+  "amount": 79000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10002",
+  "claim_id": "H-002-0",
+  "date": "2026-04-27",
+  "type": "TRAVEL",
+  "amount": 79000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10003",
+  "claim_id": "H-003-0",
+  "date": "2026-05-25",
+  "type": "MOTOR",
+  "amount": 69000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10003",
+  "claim_id": "H-003-1",
+  "date": "2026-07-01",
+  "type": "MOTOR",
+  "amount": 43000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10004",
+  "claim_id": "H-004-0",
+  "date": "2025-11-28",
+  "type": "MOTOR",
+  "amount": 59000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10005",
+  "claim_id": "H-005-old",
+  "date": "2025-03-03",
+  "type": "HOME",
+  "amount": 27000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10007",
+  "claim_id": "H-007-old",
+  "date": "2025-06-29",
+  "type": "TRAVEL",
+  "amount": 10000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10007",
+  "claim_id": "H-007-0",
+  "date": "2026-06-13",
+  "type": "TRAVEL",
+  "amount": 77000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10008",
+  "claim_id": "H-008-1",
+  "date": "2025-11-14",
+  "type": "HOME",
+  "amount": 72000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10008",
+  "claim_id": "H-008-0",
+  "date": "2025-12-19",
+  "type": "HOME",
+  "amount": 43000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10008",
+  "claim_id": "H-008-3",
+  "date": "2026-04-23",
+  "type": "HOME",
+  "amount": 18000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10008",
+  "claim_id": "H-008-2",
+  "date": "2026-09-19",
+  "type": "HOME",
+  "amount": 75000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10009",
+  "claim_id": "H-009-old",
+  "date": "2025-06-23",
+  "type": "HOME",
+  "amount": 7000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10009",
+  "claim_id": "H-009-1",
+  "date": "2025-11-27",
+  "type": "HOME",
+  "amount": 75000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10009",
+  "claim_id": "H-009-0",
+  "date": "2026-09-03",
+  "type": "HOME",
+  "amount": 52000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10010",
+  "claim_id": "H-010-1",
+  "date": "2026-01-19",
+  "type": "MOTOR",
+  "amount": 47000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10010",
+  "claim_id": "H-010-2",
+  "date": "2026-03-22",
+  "type": "MOTOR",
+  "amount": 13000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10010",
+  "claim_id": "H-010-0",
+  "date": "2026-07-30",
+  "type": "MOTOR",
+  "amount": 29000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10011",
+  "claim_id": "H-011-0",
+  "date": "2026-03-25",
+  "type": "MOTOR",
+  "amount": 20000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10011",
+  "claim_id": "H-011-1",
+  "date": "2026-04-01",
+  "type": "MOTOR",
+  "amount": 69000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10012",
+  "claim_id": "H-012-4",
+  "date": "2025-11-18",
+  "type": "MOTOR",
+  "amount": 14000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10012",
+  "claim_id": "H-012-0",
+  "date": "2026-04-21",
+  "type": "MOTOR",
+  "amount": 33000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10012",
+  "claim_id": "H-012-3",
+  "date": "2026-05-24",
+  "type": "MOTOR",
+  "amount": 65000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10012",
+  "claim_id": "H-012-1",
+  "date": "2026-06-17",
+  "type": "MOTOR",
+  "amount": 23000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10012",
+  "claim_id": "H-012-2",
+  "date": "2026-09-14",
+  "type": "MOTOR",
+  "amount": 10000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10013",
+  "claim_id": "H-013-0",
+  "date": "2026-05-11",
+  "type": "MOTOR",
+  "amount": 36000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10014",
+  "claim_id": "H-014-old",
+  "date": "2025-02-26",
+  "type": "HOME",
+  "amount": 31000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10014",
+  "claim_id": "H-014-0",
+  "date": "2026-03-28",
+  "type": "HOME",
+  "amount": 66000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10014",
+  "claim_id": "H-014-1",
+  "date": "2026-10-05",
+  "type": "HOME",
+  "amount": 50000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10015",
+  "claim_id": "H-015-0",
+  "date": "2026-06-26",
+  "type": "MOTOR",
+  "amount": 13000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10016",
+  "claim_id": "H-016-old",
+  "date": "2025-03-23",
+  "type": "MOTOR",
+  "amount": 12000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10017",
+  "claim_id": "H-017-0",
+  "date": "2025-10-30",
+  "type": "TRAVEL",
+  "amount": 53000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10018",
+  "claim_id": "H-018-0",
+  "date": "2025-10-28",
+  "type": "HOME",
+  "amount": 52000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10018",
+  "claim_id": "H-018-1",
+  "date": "2025-12-22",
+  "type": "HOME",
+  "amount": 75000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10019",
+  "claim_id": "H-019-0",
+  "date": "2026-10-01",
+  "type": "HOME",
+  "amount": 11000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10020",
+  "claim_id": "H-020-1",
+  "date": "2026-03-18",
+  "type": "HOME",
+  "amount": 43000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10020",
+  "claim_id": "H-020-0",
+  "date": "2026-04-19",
+  "type": "HOME",
+  "amount": 62000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10021",
+  "claim_id": "H-021-old",
+  "date": "2025-05-23",
+  "type": "TRAVEL",
+  "amount": 23000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10021",
+  "claim_id": "H-021-0",
+  "date": "2026-09-10",
+  "type": "TRAVEL",
+  "amount": 14000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10022",
+  "claim_id": "H-022-0",
+  "date": "2026-02-07",
+  "type": "HOME",
+  "amount": 67000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10022",
+  "claim_id": "H-022-1",
+  "date": "2026-08-03",
+  "type": "HOME",
+  "amount": 65000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10023",
+  "claim_id": "H-023-old",
+  "date": "2025-05-01",
+  "type": "TRAVEL",
+  "amount": 15000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10023",
+  "claim_id": "H-023-1",
+  "date": "2026-02-13",
+  "type": "TRAVEL",
+  "amount": 67000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10023",
+  "claim_id": "H-023-0",
+  "date": "2026-07-20",
+  "type": "TRAVEL",
+  "amount": 41000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10024",
+  "claim_id": "H-024-0",
+  "date": "2026-03-13",
+  "type": "MOTOR",
+  "amount": 80000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10026",
+  "claim_id": "H-026-0",
+  "date": "2026-10-21",
+  "type": "TRAVEL",
+  "amount": 42000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10027",
+  "claim_id": "H-027-3",
+  "date": "2026-02-22",
+  "type": "MOTOR",
+  "amount": 66000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10027",
+  "claim_id": "H-027-2",
+  "date": "2026-04-05",
+  "type": "MOTOR",
+  "amount": 30000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10027",
+  "claim_id": "H-027-0",
+  "date": "2026-04-06",
+  "type": "MOTOR",
+  "amount": 59000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10027",
+  "claim_id": "H-027-1",
+  "date": "2026-05-01",
+  "type": "MOTOR",
+  "amount": 63000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10027",
+  "claim_id": "H-027-4",
+  "date": "2026-07-14",
+  "type": "MOTOR",
+  "amount": 35000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10029",
+  "claim_id": "H-029-old",
+  "date": "2025-06-28",
+  "type": "HOME",
+  "amount": 35000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10029",
+  "claim_id": "H-029-0",
+  "date": "2025-12-28",
+  "type": "HOME",
+  "amount": 52000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10030",
+  "claim_id": "H-030-old",
+  "date": "2025-01-29",
+  "type": "HOME",
+  "amount": 20000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10030",
+  "claim_id": "H-030-0",
+  "date": "2026-09-22",
+  "type": "HOME",
+  "amount": 52000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10031",
+  "claim_id": "H-031-0",
+  "date": "2026-05-26",
+  "type": "MOTOR",
+  "amount": 19000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10032",
+  "claim_id": "H-032-0",
+  "date": "2025-11-26",
+  "type": "MOTOR",
+  "amount": 23000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10032",
+  "claim_id": "H-032-3",
+  "date": "2025-12-27",
+  "type": "MOTOR",
+  "amount": 46000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10032",
+  "claim_id": "H-032-2",
+  "date": "2026-05-16",
+  "type": "MOTOR",
+  "amount": 79000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10032",
+  "claim_id": "H-032-1",
+  "date": "2026-08-31",
+  "type": "MOTOR",
+  "amount": 21000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10034",
+  "claim_id": "H-034-old",
+  "date": "2025-05-08",
+  "type": "TRAVEL",
+  "amount": 30000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10034",
+  "claim_id": "H-034-2",
+  "date": "2026-02-16",
+  "type": "TRAVEL",
+  "amount": 5000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10034",
+  "claim_id": "H-034-1",
+  "date": "2026-03-09",
+  "type": "TRAVEL",
+  "amount": 48000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10034",
+  "claim_id": "H-034-0",
+  "date": "2026-05-14",
+  "type": "TRAVEL",
+  "amount": 39000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10035",
+  "claim_id": "H-035-0",
+  "date": "2026-04-19",
+  "type": "TRAVEL",
+  "amount": 32000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10036",
+  "claim_id": "H-036-1",
+  "date": "2026-04-11",
+  "type": "TRAVEL",
+  "amount": 10000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10036",
+  "claim_id": "H-036-0",
+  "date": "2026-05-03",
+  "type": "TRAVEL",
+  "amount": 14000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10037",
+  "claim_id": "H-037-1",
+  "date": "2026-01-08",
+  "type": "TRAVEL",
+  "amount": 70000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10037",
+  "claim_id": "H-037-0",
+  "date": "2026-01-18",
+  "type": "TRAVEL",
+  "amount": 19000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10037",
+  "claim_id": "H-037-2",
+  "date": "2026-06-29",
+  "type": "TRAVEL",
+  "amount": 49000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10038",
+  "claim_id": "H-038-old",
+  "date": "2025-05-13",
+  "type": "MOTOR",
+  "amount": 9000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10038",
+  "claim_id": "H-038-0",
+  "date": "2026-03-14",
+  "type": "MOTOR",
+  "amount": 9000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10039",
+  "claim_id": "H-039-0",
+  "date": "2026-04-04",
+  "type": "HOME",
+  "amount": 11000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10042",
+  "claim_id": "H-042-0",
+  "date": "2026-03-09",
+  "type": "TRAVEL",
+  "amount": 49000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10042",
+  "claim_id": "H-042-2",
+  "date": "2026-09-28",
+  "type": "TRAVEL",
+  "amount": 55000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10042",
+  "claim_id": "H-042-1",
+  "date": "2026-10-12",
+  "type": "TRAVEL",
+  "amount": 58000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10043",
+  "claim_id": "H-043-old",
+  "date": "2025-07-04",
+  "type": "HOME",
+  "amount": 31000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10043",
+  "claim_id": "H-043-0",
+  "date": "2026-07-30",
+  "type": "HOME",
+  "amount": 43000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10044",
+  "claim_id": "H-044-old",
+  "date": "2025-03-06",
+  "type": "HOME",
+  "amount": 39000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10044",
+  "claim_id": "H-044-3",
+  "date": "2025-12-04",
+  "type": "HOME",
+  "amount": 47000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10044",
+  "claim_id": "H-044-2",
+  "date": "2026-05-27",
+  "type": "HOME",
+  "amount": 18000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10044",
+  "claim_id": "H-044-1",
+  "date": "2026-08-24",
+  "type": "HOME",
+  "amount": 49000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10044",
+  "claim_id": "H-044-0",
+  "date": "2026-09-19",
+  "type": "HOME",
+  "amount": 50000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10045",
+  "claim_id": "H-045-0",
+  "date": "2026-03-05",
+  "type": "HOME",
+  "amount": 54000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10045",
+  "claim_id": "H-045-1",
+  "date": "2026-04-26",
+  "type": "HOME",
+  "amount": 28000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10047",
+  "claim_id": "H-047-old",
+  "date": "2025-05-29",
+  "type": "MOTOR",
+  "amount": 36000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10047",
+  "claim_id": "H-047-0",
+  "date": "2026-07-06",
+  "type": "MOTOR",
+  "amount": 62000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10048",
+  "claim_id": "H-048-0",
+  "date": "2025-10-12",
+  "type": "HOME",
+  "amount": 16000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10048",
+  "claim_id": "H-048-2",
+  "date": "2026-01-30",
+  "type": "HOME",
+  "amount": 66000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10048",
+  "claim_id": "H-048-1",
+  "date": "2026-07-19",
+  "type": "HOME",
+  "amount": 44000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10050",
+  "claim_id": "H-050-0",
+  "date": "2026-02-08",
+  "type": "MOTOR",
+  "amount": 14000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10054",
+  "claim_id": "H-054-old",
+  "date": "2025-08-08",
+  "type": "TRAVEL",
+  "amount": 17000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10054",
+  "claim_id": "H-054-0",
+  "date": "2025-12-10",
+  "type": "TRAVEL",
+  "amount": 53000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10054",
+  "claim_id": "H-054-1",
+  "date": "2026-08-14",
+  "type": "TRAVEL",
+  "amount": 36000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10055",
+  "claim_id": "H-055-old",
+  "date": "2025-03-30",
+  "type": "TRAVEL",
+  "amount": 19000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10055",
+  "claim_id": "H-055-0",
+  "date": "2026-05-11",
+  "type": "TRAVEL",
+  "amount": 66000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10055",
+  "claim_id": "H-055-1",
+  "date": "2026-06-17",
+  "type": "TRAVEL",
+  "amount": 36000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10056",
+  "claim_id": "H-056-old",
+  "date": "2025-08-28",
+  "type": "HOME",
+  "amount": 38000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10056",
+  "claim_id": "H-056-0",
+  "date": "2026-05-31",
+  "type": "HOME",
+  "amount": 22000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10056",
+  "claim_id": "H-056-1",
+  "date": "2026-08-23",
+  "type": "HOME",
+  "amount": 80000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10057",
+  "claim_id": "H-057-0",
+  "date": "2026-05-25",
+  "type": "MOTOR",
+  "amount": 42000,
+  "status": "settled"
+ },
+ {
+  "customer_id": "C-10059",
+  "claim_id": "H-059-0",
+  "date": "2025-10-28",
+  "type": "HOME",
+  "amount": 52000,
+  "status": "settled"
+ }
+]

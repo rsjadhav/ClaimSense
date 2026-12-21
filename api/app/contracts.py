@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from typing import Literal
+from pydantic import BaseModel, Field
+
+Decision = Literal["COVERED", "NOT_COVERED", "NEEDS_INFO", "REFER_SIU"]
+
+class ClaimSummary(BaseModel):
+    claim_id: str
+    policy_number: str
+    customer_id: str
+    product: str
+    claim_type: str
+    incident_date: str
+    reported_date: str
+    status: str
+    claimed_amount: int | None = None
+    human_intervention: str = "Review required"
+
+class ClaimDetail(ClaimSummary):
+    claimant_statement: str
+    documents_received: list[str]
+    vehicle: dict[str, object] | None = None
+    estimate: dict[str, object] | None = None
+    items: list[dict[str, object]] | None = None
+    trip: dict[str, object] | None = None
+
+class ClauseHit(BaseModel):
+    clause_id: str
+    title: str
+    product: str
+    text: str
+    score: float = 0.0
+    rrf_score: float = 0.0
+    rerank_score: float = 0.0
+
+class GuardResult(BaseModel):
+    allowed: bool = True
+    text: str
+    codes: list[str] = Field(default_factory=list)
+    pii_redacted: bool = False
+    injection_flagged: bool = False
+    redacted_statement: str
+
+class PayoutBreakdown(BaseModel):
+    vehicle_age_years: float | None = None
+    parts_estimate: int | None = None
+    depreciation_rate: float | None = None
+    depreciated_parts: int | None = None
+    labour: int | None = None
+    idv_cap: int | None = None
+    deductible: int
+    final_settlement: int
+
+class TriageResult(BaseModel):
+    claim_id: str
+    decision: Decision
+    payout_amount: int
+    payout_breakdown: PayoutBreakdown
+    cited_clauses: list[str] = Field(default_factory=list)
+    primary_clause: str
+    missing_documents: list[str] = Field(default_factory=list)
+    fraud_indicators: list[str] = Field(default_factory=list)
+    rationale: str
+    status: str
+    stop_reason: str
+    thread_id: str
+    tokens: int = 0
+    cost_usd: float = 0.0
+    latency_ms: int = 0
+
+class ApprovalIn(BaseModel):
+    approve: bool
+    reviewer: str
+    note: str = ""
+    payout_override: int | None = None
