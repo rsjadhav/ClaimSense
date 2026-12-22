@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, test, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App.modern';
@@ -107,5 +107,31 @@ test('keeps frozen claims visible in the queue without counting them as needing 
 
   expect(await screen.findByText('Frozen · approved')).toBeTruthy();
   expect(screen.getByText('0')).toBeTruthy();
-  expect(screen.getByText('need review')).toBeTruthy();
+  expect(screen.getByText('need action')).toBeTruthy();
+});
+
+test('filters the queue by the handler next step', async () => {
+  localStorage.setItem('claimsense_access_token', 'test-token');
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'object' && 'url' in input ? input.url : String(input);
+    const path = new URL(url, window.location.origin).pathname;
+    const body = path.endsWith('/auth/me')
+      ? { username: 'PolicyHandler', role: 'admin' }
+      : [
+        { claim_id: 'CLM-TEST-6', product: 'MOTOR', claim_type: 'collision', claimed_amount: 50000, incident_date: '2026-10-01', human_intervention: 'Handler approval', workflow_frozen: false },
+        { claim_id: 'CLM-TEST-7', product: 'MOTOR', claim_type: 'glass_damage', claimed_amount: 12000, incident_date: '2026-10-02', human_intervention: 'Request documents', workflow_frozen: false },
+        { claim_id: 'CLM-TEST-8', product: 'MOTOR', claim_type: 'theft', claimed_amount: 90000, incident_date: '2026-10-03', human_intervention: 'Frozen · approved', workflow_frozen: true },
+      ];
+    return { ok: true, status: 200, json: async () => body } as Response;
+  }));
+
+  render(<MemoryRouter initialEntries={['/']}><App/></MemoryRouter>);
+
+  expect(await screen.findByText('CLM-TEST-6')).toBeTruthy();
+  expect(screen.getByText('CLM-TEST-7')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Filter by next step'), { target: { value: 'documents' } });
+  expect(screen.getByText('CLM-TEST-7')).toBeTruthy();
+  expect(screen.queryByText('CLM-TEST-6')).toBeNull();
+  expect(screen.queryByText('CLM-TEST-8')).toBeNull();
+  expect(screen.getByText('Showing 1 of 3 claims')).toBeTruthy();
 });
