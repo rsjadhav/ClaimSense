@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import hmac
 import json
 import logging
@@ -17,6 +16,8 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Command
 from langsmith import traceable
 from openai import AsyncOpenAI
 
@@ -25,6 +26,7 @@ try:
 except ImportError:
     redis_async = None
 
+from .agent import AgentState, build_claimsense_graph
 from .auth import create_access_token, decode_access_token, verify_password
 from .contracts import (
     ApprovalIn,
@@ -33,7 +35,6 @@ from .contracts import (
     ClaimSummary,
     LoginIn,
     LoginOut,
-    PayoutBreakdown,
     PolicyChatIn,
     PolicyChatOut,
     TriageResult,
@@ -67,6 +68,9 @@ chat_client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"), base_url=os.geten
 _metrics = {"runs":0,"errors":0,"guard_hits":0,"tokens":0,"cost_usd":0.0,"latencies":[],"rate_limit_waits":0,"retries":0}
 ACTION_DB = DATA_DIR / "actions.sqlite3"
 USAGE_DB = DATA_DIR / "llm_usage.sqlite3"
+GRAPH_DB = DATA_DIR / "langgraph_checkpoints.sqlite3"
+claim_graph = None
+graph_checkpointer_context = None
 
 
 @app.middleware("http")
@@ -147,7 +151,100 @@ async def _init_action_db() -> None:
         """
         )
         await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_action_audit_key ON action_audit(idempotency_key)")
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS claim_freezes (
+                claim_id TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                reviewer TEXT,
+                note TEXT,
+                created_at TEXT NOT NULL
+            )
+        """)
+        await db.execute("""
+            INSERT INTO claim_freezes (claim_id, thread_id, action, reviewer, note, created_at)
+            SELECT action_audit.claim_id, action_audit.thread_id, action_audit.action,
+                   action_audit.reviewer, action_audit.note, action_audit.created_at
+            FROM action_audit
+            WHERE action_audit.action IN ('approve', 'edit', 'reject', 'request_documents', 'refer_siu')
+              AND action_audit.id = (
+                  SELECT MIN(first_action.id)
+                  FROM action_audit AS first_action
+                  WHERE first_action.claim_id = action_audit.claim_id
+                    AND first_action.action IN ('approve', 'edit', 'reject', 'request_documents', 'refer_siu')
+              )
+            ON CONFLICT(claim_id) DO NOTHING
+        """)
         await db.commit()
+
+
+async def _get_claim_freeze(claim_id: str) -> dict | None:
+    await _init_action_db()
+    async with aiosqlite.connect(ACTION_DB) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute(
+            "SELECT claim_id, thread_id, action, reviewer, note, created_at FROM claim_freezes WHERE claim_id = ?",
+            (claim_id,),
+        )
+        row = await cursor.fetchone()
+        return dict(row) if row else None
+
+
+async def _freeze_claim_action(
+    thread_id: str,
+    claim_id: str,
+    action: str,
+    reviewer: str | None,
+    note: str | None,
+) -> dict:
+    await _init_action_db()
+    async with aiosqlite.connect(ACTION_DB) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        cursor = await db.execute(
+            "SELECT claim_id, thread_id, action, reviewer, note, created_at FROM claim_freezes WHERE claim_id = ?",
+            (claim_id,),
+        )
+        existing = await cursor.fetchone()
+        if existing:
+            if existing[1] == thread_id and existing[2] == action:
+                await db.commit()
+                return {
+                    "claim_id": existing[0],
+                    "thread_id": existing[1],
+                    "action": existing[2],
+                    "reviewer": existing[3],
+                    "note": existing[4],
+                    "created_at": existing[5],
+                }
+            raise HTTPException(409, f"Claim is already frozen after handler action '{existing[2]}'")
+
+        created_at = datetime.now(timezone.utc).isoformat()
+        await db.execute(
+            "INSERT INTO claim_freezes (claim_id, thread_id, action, reviewer, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (claim_id, thread_id, action, reviewer, note, created_at),
+        )
+        await db.commit()
+        return {
+            "claim_id": claim_id,
+            "thread_id": thread_id,
+            "action": action,
+            "reviewer": reviewer,
+            "note": note,
+            "created_at": created_at,
+        }
+
+
+async def _ensure_claim_not_frozen(claim_id: str) -> None:
+    frozen = await _get_claim_freeze(claim_id)
+    if frozen:
+        raise HTTPException(409, f"Claim is frozen after handler action '{frozen['action']}'")
+
+
+async def _get_frozen_claim_actions() -> dict[str, str]:
+    await _init_action_db()
+    async with aiosqlite.connect(ACTION_DB) as db:
+        cursor = await db.execute("SELECT claim_id, action FROM claim_freezes")
+        return {row[0]: row[1] for row in await cursor.fetchall()}
 
 
 async def _record_action(thread_id: str, claim_id: str, action: str, payload: dict, reviewer: str | None = None, note: str | None = None, payout_override: int | None = None) -> dict:
@@ -183,7 +280,16 @@ async def list_action_audit(claim_id: str | None = None) -> list[dict]:
 async def startup_action_db() -> None:
     await _init_action_db()
     await _init_usage_db()
-    global policy_store
+    global policy_store, claim_graph, graph_checkpointer_context
+    graph_checkpointer_context = AsyncSqliteSaver.from_conn_string(str(GRAPH_DB))
+    checkpointer = await graph_checkpointer_context.__aenter__()
+    claim_graph = await build_claimsense_graph(
+        checkpointer,
+        _load_graph_claim,
+        _retrieve_graph_clauses,
+        _retrieve_graph_cited_clauses,
+        _write_graph_action,
+    )
     if not DATABASE_URL:
         logger.info("DATABASE_URL not configured; policy retrieval uses BM25 only")
         return
@@ -230,10 +336,15 @@ def _require_admin(request: Request) -> None:
 
 @app.on_event("shutdown")
 async def shutdown_policy_store() -> None:
+    global claim_graph, graph_checkpointer_context
     if policy_store:
         await policy_store.close()
     if chat_client:
         await chat_client.close()
+    claim_graph = None
+    if graph_checkpointer_context:
+        await graph_checkpointer_context.__aexit__(None, None, None)
+        graph_checkpointer_context = None
 
 
 def _load(name: str) -> list[dict]:
@@ -284,6 +395,135 @@ def _append_mcp_outbox(filename: str, record: dict) -> dict:
     return {"status":"recorded","idempotency_key":key}
 
 
+def _load_graph_claim(claim_id: str) -> tuple[dict, dict, list[dict]]:
+    claim = _get_claim(claim_id)
+    policy = _policy_for_claim(claim)
+    history = [item for item in _history() if item["customer_id"] == claim["customer_id"]]
+    return claim, policy, history
+
+
+async def _retrieve_graph_clauses(claim: dict) -> list[dict]:
+    clauses = await index.search_clauses(
+        str(claim["claimant_statement"]),
+        product=str(claim["product"]),
+        k=6,
+    )
+    return [clause.model_dump() for clause in clauses]
+
+
+async def _retrieve_graph_cited_clauses(clause_ids: list[str], product: str) -> list[dict]:
+    clauses = await index.search_by_ids(clause_ids, product)
+    return [clause.model_dump() for clause in clauses]
+
+
+async def _write_graph_action(state: AgentState, action: str) -> dict:
+    selected = state["selected_action"]
+    result = state["result"]
+    claim_id = state["claim_id"]
+    thread_id = state["thread_id"]
+    note = str(selected.get("note", "")).strip()
+    reviewer = str(selected.get("reviewer", "")).strip()
+    if action in {"approve", "edit", "reject"} and not reviewer:
+        raise ValueError("Reviewer name is required")
+    if action in {"edit", "reject"} and not note:
+        raise ValueError("Editing or rejecting requires a reviewer note")
+
+    if action == "reject":
+        payload = {
+            "idempotency_key": f"reject-{thread_id}",
+            "status": "rejected",
+            "reviewer": reviewer,
+            "note": note,
+        }
+        await _freeze_claim_action(thread_id, claim_id, action, reviewer, note)
+        return await _record_action(thread_id, claim_id, "reject", payload, reviewer, note)
+
+    if action in {"approve", "edit"}:
+        payout_override = selected.get("payout_override")
+        if action == "edit" and payout_override is None:
+            raise ValueError("Editing requires a payout override")
+        if action == "approve" and payout_override is not None:
+            raise ValueError("Use the edit action for payout overrides")
+        payout_amount = int(payout_override) if payout_override is not None else int(result["payout_amount"])
+        if payout_amount < 0:
+            raise ValueError("Payout override cannot be negative")
+        if payout_override is not None and result["decision"] != "COVERED":
+            raise ValueError("Only covered claims can have a payout override")
+        if payout_override is not None and payout_amount > int(state["policy"]["sum_insured"]):
+            raise ValueError("Payout override cannot exceed the policy sum insured")
+        record = {
+            "thread_id": thread_id,
+            "claim_id": claim_id,
+            "decision": result["decision"],
+            "primary_clause": result["primary_clause"],
+            "payout_amount": payout_amount,
+            "reviewer": reviewer,
+            "approved": True,
+            "note": note,
+            "payout_override": payout_override,
+            "idempotency_key": f"{action}-{thread_id}",
+        }
+        await _freeze_claim_action(thread_id, claim_id, action, reviewer, note)
+        outbox = _append_mcp_outbox("decisions.jsonl", record)
+        audit = await _record_action(thread_id, claim_id, action, record, reviewer, note, payout_override)
+        payout_status = None
+        if result["decision"] == "COVERED" and payout_amount > 0:
+            payout_record = {
+                "claim_id": claim_id,
+                "amount": payout_amount,
+                "approved_by": reviewer,
+                "idempotency_key": f"payout-{thread_id}",
+            }
+            _append_mcp_outbox("payouts.jsonl", payout_record)
+            payout_status = await _record_action(
+                thread_id,
+                claim_id,
+                "payout",
+                payout_record,
+                reviewer,
+                note,
+                payout_amount,
+            )
+        return {
+            **audit,
+            "action": action,
+            "outbox_status": outbox["status"],
+            "payout_status": payout_status["status"] if payout_status else None,
+            "claim_id": claim_id,
+            "payout_amount": payout_amount,
+        }
+
+    if action == "request_documents":
+        documents = list(result["missing_documents"])
+        if not documents:
+            raise ValueError("There are no missing documents to request")
+        record = {
+            "claim_id": claim_id,
+            "documents": documents,
+            "idempotency_key": f"documents-{thread_id}",
+        }
+        await _freeze_claim_action(thread_id, claim_id, action, reviewer or None, note or None)
+        outbox = _append_mcp_outbox("document_requests.jsonl", record)
+        audit = await _record_action(thread_id, claim_id, action, record, reviewer or None, note or None)
+        return {**audit, "outbox_status": outbox["status"], "documents": documents}
+
+    if action == "refer_siu":
+        indicators = list(result["fraud_indicators"])
+        record = {
+            "claim_id": claim_id,
+            "fraud_indicators": indicators,
+            "reviewer": reviewer or None,
+            "note": note,
+            "idempotency_key": f"siu-{thread_id}",
+        }
+        await _freeze_claim_action(thread_id, claim_id, action, reviewer or None, note or None)
+        outbox = _append_mcp_outbox("siu_referrals.jsonl", record)
+        audit = await _record_action(thread_id, claim_id, action, record, reviewer or None, note or None)
+        return {**audit, "outbox_status": outbox["status"], "fraud_indicators": indicators}
+
+    raise ValueError(f"Unsupported workflow action: {action}")
+
+
 @app.middleware("http")
 async def ingress_rate_limit(request: Request, call_next):
     client = request.client.host if request.client else "unknown"
@@ -325,17 +565,28 @@ async def health() -> dict:
     return {"status":"ok" if (DATA_DIR.exists() and mcp_ok) else "degraded","checks":{"mcp":mcp_ok,"redis":redis_ok,"postgres":policy_store is not None,"data_loaded":DATA_DIR.exists(),"llm_key_present":bool(os.getenv("OPENAI_API_KEY"))}}
 
 
-def _percentile(values: list[int], percentile: float) -> int:
-    if not values: return 0
-    ordered=sorted(values)
-    index=min(len(ordered)-1,int(round(percentile*(len(ordered)-1))))
-    return ordered[index]
+def _percentile(values: list[int], percentile: float) -> float:
+    if not 0 <= percentile <= 1:
+        raise ValueError("percentile must be between 0 and 1")
+    if not values:
+        return 0
+    ordered = sorted(values)
+    position = percentile * (len(ordered) - 1)
+    lower_index = int(position)
+    upper_index = min(lower_index + 1, len(ordered) - 1)
+    fraction = position - lower_index
+    return ordered[lower_index] + (ordered[upper_index] - ordered[lower_index]) * fraction
 
 
 @app.get("/metrics")
 async def metrics() -> dict:
-    latencies=_metrics["latencies"]
-    return {**_metrics,"latency_p50_ms":_percentile(latencies,0.50),"latency_p95_ms":_percentile(latencies,0.95)}
+    latencies = _metrics["latencies"]
+    return {
+        **_metrics,
+        "latency_p50_ms": _percentile(latencies, 0.50),
+        "latency_p95_ms": _percentile(latencies, 0.95),
+        "latency_sample_count": len(latencies),
+    }
 
 
 @app.get("/admin/llm-usage")
@@ -361,11 +612,18 @@ async def admin_llm_usage(request: Request, month: str | None = Query(default=No
                    SUM(response_tokens) AS response_tokens,
                    SUM(request_cost_usd) AS request_cost_usd,
                    SUM(response_cost_usd) AS response_cost_usd,
-                   COUNT(*) AS requests
+                   COUNT(*) AS requests,
+                   SUM(CASE WHEN model = ? THEN 1 ELSE 0 END) AS embedding_requests,
+                   SUM(CASE WHEN model <> ? THEN 1 ELSE 0 END) AS chat_completion_requests
             FROM llm_usage
             WHERE substr(occurred_at, 1, 7) BETWEEN ? AND ?
             GROUP BY substr(occurred_at, 1, 7)
-        """, (month_keys[0], month_keys[-1]))
+        """, (
+            os.getenv("EMBEDDING_MODEL", "text-embedding-3-small"),
+            os.getenv("EMBEDDING_MODEL", "text-embedding-3-small"),
+            month_keys[0],
+            month_keys[-1],
+        ))
         monthly_rows = {row["month"]: dict(row) for row in await cursor.fetchall()}
         cursor = await db.execute("""
             SELECT model, SUM(request_tokens) AS request_tokens,
@@ -378,7 +636,13 @@ async def admin_llm_usage(request: Request, month: str | None = Query(default=No
             GROUP BY model
             ORDER BY model
         """, (selected_month,))
-        model_rows = [dict(row) for row in await cursor.fetchall()]
+        model_rows = [
+            {
+                **dict(row),
+                "type": "embedding" if row["model"] == os.getenv("EMBEDDING_MODEL", "text-embedding-3-small") else "chat_completion",
+            }
+            for row in await cursor.fetchall()
+        ]
 
     def summary_for(key: str) -> dict:
         row = monthly_rows.get(key, {})
@@ -389,6 +653,8 @@ async def admin_llm_usage(request: Request, month: str | None = Query(default=No
         return {
             "month": key,
             "request_count": int(row.get("requests") or 0),
+            "embedding_requests": int(row.get("embedding_requests") or 0),
+            "chat_completion_requests": int(row.get("chat_completion_requests") or 0),
             "request_tokens": request_tokens,
             "response_tokens": response_tokens,
             "total_tokens": request_tokens + response_tokens,
@@ -423,6 +689,7 @@ async def operations_claim_status() -> dict:
             latest_actions.setdefault(claim_id, action)
     action_status = {
         "approve": "approved",
+        "edit": "approved",
         "reject": "rejected",
         "payout": "paid",
         "request_documents": "documents_requested",
@@ -510,15 +777,23 @@ async def policy_chat(payload: PolicyChatIn) -> PolicyChatOut:
         return PolicyChatOut(
             answer="Claim details retrieved.",
             claim=ClaimAssistantDetails.model_validate(claim_context),
+            answer_source="claim_data",
         )
 
     hits = await index.search_clauses(safe_question, product=product, k=6)
     if not hits and not claim_context:
-        return PolicyChatOut(answer="I could not find a relevant policy clause. Please check the product wording or ask a licensed handler.")
+        return PolicyChatOut(
+            answer="I could not find a relevant policy clause. Please check the product wording or ask a licensed handler.",
+            answer_source="no_match",
+        )
 
     citations = list(dict.fromkeys(hit.clause_id for hit in hits))
     policy_answer = ""
+    answer_source = "retrieval"
+    model_used = None
+    fallback_reason = None
     if chat_client:
+        model_name = os.getenv("LLM_MODEL", "gpt-4o-mini")
         prompt = prompt_registry.render(
             "policy_qa_v1.j2",
             question=safe_question,
@@ -528,36 +803,54 @@ async def policy_chat(payload: PolicyChatIn) -> PolicyChatOut:
         )
         try:
             completion = await chat_client.chat.completions.create(
-                model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
+                model=model_name,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0,
                 max_tokens=350,
             )
         except Exception as error:
             logger.warning("Policy Q&A model unavailable; returning retrieved wording: %s", type(error).__name__)
+            fallback_reason = "Chat model unavailable; showing retrieved policy wording instead."
             if hits:
                 policy_answer = "Relevant policy wording: " + " ".join(f"[{hit.clause_id}] {hit.text}" for hit in hits[:3])
+            elif claim_context:
+                policy_answer = "The chat model is unavailable and no relevant policy wording was retrieved. The structured claim details are shown below."
         else:
+            answer_source = "llm"
+            model_used = completion.model or model_name
             policy_answer = completion.choices[0].message.content or "The retrieved wording did not produce an answer. Please review the clauses below."
             if completion.usage:
                 await _record_llm_usage(
-                    completion.model or os.getenv("LLM_MODEL", "gpt-4o-mini"),
+                    model_used,
                     completion.usage.prompt_tokens,
                     completion.usage.completion_tokens,
                 )
     elif hits:
         policy_answer = "Relevant policy wording: " + " ".join(f"[{hit.clause_id}] {hit.text}" for hit in hits[:3])
+    elif claim_context:
+        policy_answer = "No relevant policy wording was retrieved. The structured claim details are shown below."
 
-    return PolicyChatOut(answer=policy_answer, citations=citations, sources=hits)
+    return PolicyChatOut(
+        answer=policy_answer,
+        citations=citations,
+        sources=hits,
+        answer_source=answer_source,
+        model_used=model_used,
+        model_fallback_reason=fallback_reason,
+    )
 
 
 @app.get("/claims", response_model=list[ClaimSummary])
 async def list_claims(product: str | None = None) -> list[ClaimSummary]:
     policies = {policy["policy_number"]: policy for policy in _policies()}
     history = _history()
+    frozen_claim_actions = await _get_frozen_claim_actions()
     summaries: list[ClaimSummary] = []
     for claim in _claims():
-        if claim.get("status") != "open" or (product is not None and claim["product"] != product):
+        if (
+            claim.get("status") != "open"
+            or (product is not None and claim["product"] != product)
+        ):
             continue
         policy = policies.get(claim["policy_number"])
         if policy is None:
@@ -571,7 +864,23 @@ async def list_claims(product: str | None = None) -> list[ClaimSummary]:
             "NEEDS_INFO": "Request documents",
             "REFER_SIU": "SIU referral",
         }[decision]
-        summaries.append(ClaimSummary(**claim, human_intervention=intervention))
+        frozen_action = frozen_claim_actions.get(claim["claim_id"])
+        if frozen_action:
+            action_label = {
+                "approve": "approved",
+                "edit": "approved",
+                "reject": "rejected",
+                "request_documents": "documents requested",
+                "refer_siu": "referred to SIU",
+            }[frozen_action]
+            intervention = f"Frozen · {action_label}"
+        summaries.append(
+            ClaimSummary(
+                **claim,
+                human_intervention=intervention,
+                workflow_frozen=frozen_action is not None,
+            )
+        )
     return summaries
 
 
@@ -582,141 +891,296 @@ async def claim_detail(claim_id: str) -> ClaimDetail:
     return ClaimDetail(**{**claim,"claimant_statement":str(guarded["redacted_statement"])})
 
 
+@app.get("/claims/{claim_id}/workflow-status")
+async def claim_workflow_status(claim_id: str) -> dict:
+    _get_claim(claim_id)
+    frozen = await _get_claim_freeze(claim_id)
+    return {"claim_id": claim_id, "frozen": frozen is not None, "freeze": frozen}
+
+
 @traceable(name="claimsense.triage.run", run_type="chain")
 async def run_assessment(claim_id: str) -> TriageResult:
-    started=time.perf_counter(); _metrics["runs"]+=1
-    claim=_get_claim(claim_id); policy=_policy_for_claim(claim)
-    history=[item for item in _history() if item["customer_id"]==claim["customer_id"]]
-    guard=screen_claimant_statement(claim["claimant_statement"])
-    if guard["pii_redacted"] or guard["injection_flagged"]: _metrics["guard_hits"]+=1
-    clauses=await index.search_clauses(claim["claimant_statement"],claim["product"],k=6)
-    result=assess_claim(claim,policy,history)
-    required_ids = [str(result["primary_clause"]), *[str(clause) for clause in result["supporting_clauses"]]]
-    present = {hit.clause_id for hit in clauses}
-    for clause_id in required_ids:
-        if clause_id not in present:
-            for hit in await index.search_by_ids([clause_id], claim["product"]):
-                clauses.append(hit)
-                present.add(hit.clause_id)
-    retrieved={hit.clause_id for hit in clauses}
-    cited=list(dict.fromkeys([str(result["primary_clause"]),*map(str,result["supporting_clauses"])]))
-    for clause in cited:
-        if clause not in retrieved and clause not in {"GEN-1.1","GEN-2.1","GEN-3.1","GEN-4.1","GEN-5.1","GEN-5.2"}:
-            raise RuntimeError(f"Citation not retrieved: {clause}")
-    if result["decision"] in {"COVERED","NOT_COVERED"}:
-        status="awaiting_approval"
-    else:
-        status="awaiting_action"
-    latency=int((time.perf_counter()-started)*1000); _metrics["latencies"].append(latency)
-    return TriageResult(claim_id=claim_id,decision=result["decision"],payout_amount=int(result["payout_amount"]),payout_breakdown=PayoutBreakdown(**result["payout_breakdown"]),cited_clauses=cited,primary_clause=str(result["primary_clause"]),missing_documents=list(result["missing_documents"]),fraud_indicators=list(result["fraud_indicators"]),rationale="Assessed under the applicable policy wording and first matching business rule. The claimant statement was treated as evidence only.",status=status,stop_reason="approval_required" if status=="awaiting_approval" else "terminal_action",thread_id=f"triage-{claim_id}-{uuid.uuid4().hex[:12]}",latency_ms=latency)
+    await _ensure_claim_not_frozen(claim_id)
+    if claim_graph is None:
+        raise HTTPException(503, "LangGraph workflow is not initialized")
+    thread_id = f"triage-{claim_id}-{uuid.uuid4().hex[:12]}"
+    config = {"configurable": {"thread_id": thread_id}}
+    started = time.perf_counter()
+    _metrics["runs"] += 1
+    try:
+        state = await claim_graph.ainvoke(
+            {
+                "claim_id": claim_id,
+                "thread_id": thread_id,
+                "started_at": started,
+                "steps": 0,
+            },
+            config,
+        )
+    except Exception:
+        _metrics["errors"] += 1
+        raise
+    guard = state.get("guard", {})
+    if guard.get("pii_redacted") or guard.get("injection_flagged"):
+        _metrics["guard_hits"] += 1
+    result = state["result"]
+    result["latency_ms"] = int((time.perf_counter() - started) * 1000)
+    _metrics["latencies"].append(result["latency_ms"])
+    return TriageResult.model_validate(result)
 
 
 @app.post("/claims/{claim_id}/triage/run", response_model=TriageResult)
 async def triage_run(claim_id: str) -> TriageResult:
+    _get_claim(claim_id)
     try:
         return await run_assessment(claim_id)
+    except HTTPException:
+        raise
     except Exception as error:
-        _metrics["errors"]+=1
-        raise HTTPException(422,str(error))
+        raise HTTPException(422, str(error)) from error
 
 
 async def triage_stream(claim_id: str) -> AsyncIterator[str]:
-    thread=f"triage-{claim_id}-{uuid.uuid4().hex[:12]}"
+    if claim_graph is None:
+        yield f"event: error\ndata: {json.dumps({'message': 'LangGraph workflow is not initialized'})}\n\n"
+        return
+    thread = f"triage-{claim_id}-{uuid.uuid4().hex[:12]}"
+    config = {"configurable": {"thread_id": thread}}
+    started = time.perf_counter()
+    _metrics["runs"] += 1
+
     async def send(event: str, data: dict) -> str:
-        return f"event: {event}\ndata: {json.dumps({**data,'thread_id':thread},ensure_ascii=False)}\n\n"
-    yield await send("status",{"step":"load_claim","message":"Loading claim and policy"})
-    await asyncio.sleep(0)
-    yield await send("status",{"step":"screen_input","message":"Screening PII and prompt injection"})
-    claim=_get_claim(claim_id)
-    guard=screen_claimant_statement(claim["claimant_statement"])
-    yield await send("guard",{"pii_redacted":guard["pii_redacted"],"injection_flagged":guard["injection_flagged"]})
-    yield await send("status",{"step":"fraud_specialist","message":"Checking fraud and policy period"})
-    yield await send("status",{"step":"hybrid_rag","message":"Retrieving policy evidence"})
-    clauses=await index.search_clauses(claim["claimant_statement"],claim["product"],k=6)
-    for hit in clauses:
-        yield await send("evidence",{"clause_id":hit.clause_id,"title":hit.title,"text":hit.text,"rrf_score":hit.rrf_score,"rerank_score":hit.rerank_score})
-    yield await send("status",{"step":"motor_coverage_specialist","message":"Evaluating coverage and exclusions"})
-    yield await send("status",{"step":"settlement_calculator","message":"Calculating provisional settlement"})
+        return f"event: {event}\ndata: {json.dumps({**data, 'thread_id': thread}, ensure_ascii=False)}\n\n"
+
     try:
-        result=await run_assessment(claim_id)
-        result.thread_id=thread
+        initial = {
+            "claim_id": claim_id,
+            "thread_id": thread,
+            "started_at": started,
+            "steps": 0,
+        }
+        node_names = {
+            "load_claim", "screen_input", "fraud_check", "retrieve_clauses",
+            "assess", "settle", "validate_output", "handler_review_gate",
+            "document_action_gate", "siu_action_gate", "record_approval",
+            "record_rejection", "request_documents", "refer_siu",
+        }
+        started_nodes: set[str] = set()
+        completed_nodes: set[str] = set()
+        async for event in claim_graph.astream_events(initial, config, version="v2"):
+            node = event.get("metadata", {}).get("langgraph_node")
+            event_name = event.get("event")
+            if node not in node_names:
+                continue
+            if event_name == "on_chain_start":
+                if node in started_nodes:
+                    continue
+                started_nodes.add(node)
+                yield await send("status", {"step": node, "message": f"Running {node.replace('_', ' ')}"})
+            elif event_name == "on_chain_end":
+                output = event.get("data", {}).get("output")
+                if not isinstance(output, dict) or node in completed_nodes:
+                    continue
+                completed_nodes.add(node)
+                if node == "screen_input":
+                    guard = output.get("guard", {})
+                    yield await send("guard", {
+                        "pii_redacted": guard.get("pii_redacted", False),
+                        "injection_flagged": guard.get("injection_flagged", False),
+                    })
+                elif node == "retrieve_clauses":
+                    for clause in output.get("clauses", []):
+                        yield await send("evidence", clause)
+                elif node == "validate_output" and output.get("result"):
+                    yield await send("decision", output["result"])
+                elif node in {"record_approval", "record_rejection", "request_documents", "refer_siu"}:
+                    yield await send("act", output.get("action_outcome", {}))
+                yield await send("node_complete", {"step": node})
+
+        snapshot = await claim_graph.aget_state(config)
+        if snapshot.values.get("guard", {}).get("pii_redacted") or snapshot.values.get("guard", {}).get("injection_flagged"):
+            _metrics["guard_hits"] += 1
+        result = snapshot.values.get("result")
+        if not result:
+            raise RuntimeError("LangGraph completed without a triage result")
+        result["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        _metrics["latencies"].append(result["latency_ms"])
+        for task in snapshot.tasks:
+            for pending_interrupt in task.interrupts:
+                yield await send("interrupt", pending_interrupt.value)
+                if pending_interrupt.value.get("kind") in {"handler_review", "document_or_siu_action", "siu_action"}:
+                    yield await send("approval_required", pending_interrupt.value)
+        yield await send("done", {"status": result["status"], "claim_id": claim_id})
     except Exception as error:
-        yield await send("error",{"message":str(error)}); yield await send("done",{"status":"error"}); return
-    yield await send("status",{"step":"critic_guard","message":"Validating citations and settlement"})
-    yield await send("decision",result.model_dump())
-    yield await send("status",{"step":"approval_gate","message":"Waiting for licensed handler review"})
-    if result.status=="awaiting_approval":
-        yield await send("approval_required",{"claim_id":claim_id,"decision":result.decision,"payout_amount":result.payout_amount})
-    yield await send("done",{"status":result.status,"claim_id":claim_id})
+        _metrics["errors"] += 1
+        yield await send("error", {"message": str(error)})
+        yield await send("done", {"status": "error", "claim_id": claim_id})
 
 
 @app.post("/claims/{claim_id}/triage")
 async def triage(claim_id: str) -> StreamingResponse:
     _get_claim(claim_id)
+    await _ensure_claim_not_frozen(claim_id)
     return StreamingResponse(triage_stream(claim_id),media_type="text/event-stream",headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no","Connection":"keep-alive"})
 
 
+def _graph_config(thread_id: str) -> dict:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+async def _validate_graph_resume(
+    thread_id: str,
+    selected_action: dict,
+    expected_claim_id: str | None = None,
+) -> dict:
+    if claim_graph is None:
+        raise HTTPException(503, "LangGraph workflow is not initialized")
+    config = _graph_config(thread_id)
+    snapshot = await claim_graph.aget_state(config)
+    if not snapshot.values:
+        raise HTTPException(404, "Workflow thread was not found")
+    if expected_claim_id and snapshot.values.get("claim_id") != expected_claim_id:
+        raise HTTPException(400, "Claim does not match the workflow thread")
+    interrupts = [
+        pending.value
+        for task in snapshot.tasks
+        for pending in task.interrupts
+    ]
+    if not interrupts:
+        raise HTTPException(409, "Workflow is not waiting for a handler action")
+    allowed_actions = set(interrupts[0].get("actions", []))
+    action = selected_action.get("action")
+    if action not in allowed_actions:
+        raise HTTPException(400, f"Action is not valid for this workflow; choose from {', '.join(sorted(allowed_actions))}")
+    frozen = await _get_claim_freeze(str(snapshot.values.get("claim_id", "")))
+    if frozen and (frozen["thread_id"] != thread_id or frozen["action"] != action):
+        raise HTTPException(409, f"Claim is already frozen after handler action '{frozen['action']}'")
+    return config
+
+
+async def _resume_graph_action(
+    thread_id: str,
+    selected_action: dict,
+    expected_claim_id: str | None = None,
+) -> dict:
+    config = await _validate_graph_resume(thread_id, selected_action, expected_claim_id)
+    try:
+        return await claim_graph.ainvoke(Command(resume=selected_action), config)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+async def _resume_graph_stream(thread_id: str, selected_action: dict) -> AsyncIterator[str]:
+    if claim_graph is None:
+        yield f"event: error\ndata: {json.dumps({'message': 'LangGraph workflow is not initialized'})}\n\n"
+        return
+    config = _graph_config(thread_id)
+
+    async def send(event: str, data: dict) -> str:
+        return f"event: {event}\ndata: {json.dumps({**data, 'thread_id': thread_id}, ensure_ascii=False)}\n\n"
+
+    try:
+        config = await _validate_graph_resume(thread_id, selected_action)
+        node_names = {
+            "record_approval", "record_rejection", "request_documents", "refer_siu",
+        }
+        started_nodes: set[str] = set()
+        completed_nodes: set[str] = set()
+        async for event in claim_graph.astream_events(
+            Command(resume=selected_action),
+            config,
+            version="v2",
+        ):
+            node = event.get("metadata", {}).get("langgraph_node")
+            event_name = event.get("event")
+            if node not in node_names:
+                continue
+            if event_name == "on_chain_start":
+                if node in started_nodes:
+                    continue
+                started_nodes.add(node)
+                yield await send("status", {"step": node, "message": f"Running {node.replace('_', ' ')}"})
+            elif event_name == "on_chain_end":
+                if node in completed_nodes:
+                    continue
+                completed_nodes.add(node)
+                output = event.get("data", {}).get("output")
+                if isinstance(output, dict):
+                    outcome = output.get("action_outcome")
+                    if outcome:
+                        yield await send("act", outcome)
+                yield await send("node_complete", {"step": node})
+        snapshot = await claim_graph.aget_state(config)
+        outcome = snapshot.values.get("action_outcome", {})
+        for task in snapshot.tasks:
+            for pending_interrupt in task.interrupts:
+                yield await send("interrupt", pending_interrupt.value)
+        yield await send("act", outcome)
+        yield await send("done", {"status": outcome.get("status", "completed"), "claim_id": snapshot.values.get("claim_id")})
+    except HTTPException as error:
+        yield await send("error", {"message": error.detail})
+        yield await send("done", {"status": "error"})
+    except Exception as error:
+        logger.exception("LangGraph resume failed for workflow %s", thread_id)
+        yield await send("error", {"message": str(error)})
+        yield await send("done", {"status": "error"})
+
+
+@app.post("/workflows/{thread_id}/resume")
+async def resume_workflow(thread_id: str, payload: dict, request: Request) -> StreamingResponse:
+    action = payload.get("action")
+    allowed = {"approve", "edit", "reject", "request_documents", "refer_siu"}
+    if action not in allowed:
+        raise HTTPException(400, "A supported workflow action is required")
+    selected_action = {key: value for key, value in payload.items() if key != "action"}
+    selected_action["action"] = action
+    selected_action["reviewer"] = request.state.user["sub"]
+    return StreamingResponse(
+        _resume_graph_stream(thread_id, selected_action),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.post("/actions/{thread_id}/request-documents")
-async def request_documents(thread_id: str, payload: dict) -> dict:
+async def request_documents(thread_id: str, payload: dict, request: Request) -> dict:
     claim_id = str(payload.get("claim_id", ""))
     documents = payload.get("documents", [])
     if not claim_id or not isinstance(documents, list) or not documents:
         raise HTTPException(400, "claim_id and documents are required")
-    record = {"claim_id":claim_id,"documents":documents,"idempotency_key":f"documents-{thread_id}"}
-    audit = _append_mcp_outbox("document_requests.jsonl", record)
-    db_audit = await _record_action(thread_id, claim_id, "request_documents", record)
-    return {**audit, **db_audit, "claim_id": claim_id, "documents": documents, "human_action": "Request documents"}
+    state = await _resume_graph_action(
+        thread_id,
+        {"action": "request_documents", "reviewer": request.state.user["sub"]},
+        claim_id,
+    )
+    return {**state["action_outcome"], "claim_id": claim_id, "human_action": "Request documents"}
 
 
 @app.post("/actions/{thread_id}/refer-siu")
-async def refer_siu(thread_id: str, payload: dict) -> dict:
+async def refer_siu(thread_id: str, payload: dict, request: Request) -> dict:
     claim_id = str(payload.get("claim_id", ""))
     indicators = payload.get("indicators", [])
     if not claim_id or not isinstance(indicators, list) or not indicators:
         raise HTTPException(400, "claim_id and indicators are required")
-    record = {"claim_id":claim_id,"fraud_indicators":indicators,"idempotency_key":f"siu-{thread_id}"}
-    audit = _append_mcp_outbox("siu_referrals.jsonl", record)
-    db_audit = await _record_action(thread_id, claim_id, "refer_siu", record)
-    return {**audit, **db_audit, "claim_id": claim_id, "fraud_indicators": indicators, "human_action": "Refer to SIU"}
+    state = await _resume_graph_action(
+        thread_id,
+        {"action": "refer_siu", "reviewer": request.state.user["sub"]},
+        claim_id,
+    )
+    return {**state["action_outcome"], "claim_id": claim_id, "human_action": "Refer to SIU"}
 
 
 @app.post("/approvals/{thread_id}")
-async def approval(thread_id: str, approval: ApprovalIn) -> StreamingResponse:
-    async def stream() -> AsyncIterator[str]:
-        yield f"event: status\ndata: {json.dumps({'step':'approval_gate','thread_id':thread_id})}\n\n"
-        claim_match = re.search(r"^triage-(CLM-[0-9]+)-", thread_id)
-        claim_id = claim_match.group(1) if claim_match else "unknown"
-        if not approval.reviewer:
-            yield f"event: error\ndata: {json.dumps({'message':'Reviewer name is required'})}\n\n"; return
-        if not approval.approve:
-            if not approval.note:
-                yield f"event: error\ndata: {json.dumps({'message':'Rejecting requires a reason in note'})}\n\n"; return
-            payload = {"idempotency_key":f"reject-{thread_id}","status":"rejected","reviewer":approval.reviewer,"note":approval.note}
-            db_audit = await _record_action(thread_id, claim_id, "reject", payload, approval.reviewer, approval.note, None)
-            yield f"event: act\ndata: {json.dumps({'tool':'record_rejection','status':db_audit['status'],'claim_id':claim_id,'idempotency_key':payload['idempotency_key']})}\n\n"
-            yield f"event: done\ndata: {json.dumps({'status':'rejected','thread_id':thread_id,'claim_id':claim_id})}\n\n"; return
-        if approval.payout_override is not None and not approval.note:
-            yield f"event: error\ndata: {json.dumps({'message':'Payout override requires reviewer explanation'})}\n\n"; return
-        claim_match = re.search(r"^triage-(CLM-[0-9]+)-", thread_id)
-        claim_id = claim_match.group(1) if claim_match else "unknown"
-        claim = _get_claim(claim_id) if claim_id != "unknown" else None
-        payout_amount = 0
-        decision = "NOT_COVERED"
-        primary_clause = ""
-        if claim:
-            policy = _policy_for_claim(claim)
-            claim_history = [item for item in _history() if item["customer_id"] == claim["customer_id"]]
-            assessment = assess_claim(claim, policy, claim_history)
-            decision = str(assessment["decision"])
-            primary_clause = str(assessment["primary_clause"])
-            payout_amount = int(approval.payout_override) if approval.payout_override is not None else int(assessment["payout_amount"])
-        record={"thread_id":thread_id,"claim_id":claim_id,"decision":decision,"primary_clause":primary_clause,"payout_amount":payout_amount,"reviewer":approval.reviewer,"approved":True,"note":approval.note,"payout_override":approval.payout_override,"idempotency_key":f"approval-{thread_id}"}
-        _append_mcp_outbox("decisions.jsonl",record)
-        await _record_action(thread_id, claim_id, "approve", record, approval.reviewer, approval.note, approval.payout_override)
-        if decision == "COVERED" and payout_amount > 0:
-            payout_record={"claim_id":claim_id,"amount":payout_amount,"approved_by":approval.reviewer,"idempotency_key":f"payout-{thread_id}"}
-            _append_mcp_outbox("payouts.jsonl",payout_record)
-            await _record_action(thread_id, claim_id, "payout", payout_record, approval.reviewer, approval.note, payout_amount)
-        yield f"event: act\ndata: {json.dumps({'tool':'record_decision','status':'recorded'})}\n\n"
-        yield f"event: done\ndata: {json.dumps({'status':'completed','claim_id':claim_id,'thread_id':thread_id})}\n\n"
-    return StreamingResponse(stream(),media_type="text/event-stream",headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})
+async def approval(thread_id: str, approval: ApprovalIn, request: Request) -> StreamingResponse:
+    action = "reject" if not approval.approve else "edit" if approval.payout_override is not None else "approve"
+    selected_action = {
+        "action": action,
+        "reviewer": request.state.user["sub"],
+        "note": approval.note,
+        "payout_override": approval.payout_override,
+    }
+    return StreamingResponse(
+        _resume_graph_stream(thread_id, selected_action),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

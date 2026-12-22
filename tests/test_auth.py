@@ -35,8 +35,12 @@ def test_jwt_token_is_signed_and_expires():
     assert decode_access_token(token, "test-secret-key-with-at-least-32-characters")["sub"] == "PolicyHandler"
     assert decode_access_token(token, "incorrect-secret-key-with-at-least-32-characters") is None
     header, payload, signature = token.split(".")
+    tampered_signature = ("A" if signature[0] != "A" else "B") + signature[1:]
     assert (
-        decode_access_token(f"{header}.{payload}.{signature[:-1]}x", "test-secret-key-with-at-least-32-characters")
+        decode_access_token(
+            f"{header}.{payload}.{tampered_signature}",
+            "test-secret-key-with-at-least-32-characters",
+        )
         is None
     )
 
@@ -59,18 +63,26 @@ async def test_usage_summary_reports_monthly_tokens_and_cost(monkeypatch, tmp_pa
     monkeypatch.setattr(main, "USAGE_DB", tmp_path / "usage.sqlite3")
     monkeypatch.setattr(main, "LLM_INPUT_COST_PER_1M_TOKENS", 0.15)
     monkeypatch.setattr(main, "LLM_OUTPUT_COST_PER_1M_TOKENS", 0.60)
+    monkeypatch.setattr(main, "EMBEDDING_INPUT_COST_PER_1M_TOKENS", 0.02)
+    monkeypatch.setenv("EMBEDDING_MODEL", "text-embedding-3-small")
     request = SimpleNamespace(state=SimpleNamespace(user={"role": "admin"}))
 
     await main._record_llm_usage("gpt-4o-mini", 1_000_000, 500_000)
+    await main._record_llm_usage("text-embedding-3-small", 1_000)
     selected_month = main.datetime.now(main.timezone.utc).strftime("%Y-%m")
     result = await main.admin_llm_usage(request, selected_month)
 
-    assert result["selected"]["request_tokens"] == 1_000_000
+    assert result["selected"]["request_tokens"] == 1_001_000
     assert result["selected"]["response_tokens"] == 500_000
-    assert result["selected"]["total_tokens"] == 1_500_000
-    assert result["selected"]["request_cost_usd"] == pytest.approx(0.15)
+    assert result["selected"]["total_tokens"] == 1_501_000
+    assert result["selected"]["request_count"] == 2
+    assert result["selected"]["embedding_requests"] == 1
+    assert result["selected"]["chat_completion_requests"] == 1
+    assert result["selected"]["request_cost_usd"] == pytest.approx(0.15002)
     assert result["selected"]["response_cost_usd"] == pytest.approx(0.30)
-    assert result["selected"]["total_cost_usd"] == pytest.approx(0.45)
+    assert result["selected"]["total_cost_usd"] == pytest.approx(0.45002)
+    assert [row["type"] for row in result["models"]] == ["chat_completion", "embedding"]
+    assert [row["requests"] for row in result["models"]] == [1, 1]
 
 
 @pytest.mark.asyncio

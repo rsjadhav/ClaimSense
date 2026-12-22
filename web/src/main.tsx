@@ -5,6 +5,8 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.modern';
 import './modern.css';
 import './policy-chat.css';
+import './operations.css';
+import './claim-state.css';
 
 const queryClient = new QueryClient();
 createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={queryClient}><BrowserRouter><App /></BrowserRouter></QueryClientProvider></React.StrictMode>);
