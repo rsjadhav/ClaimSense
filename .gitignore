@@ -6,6 +6,8 @@ __pycache__/
 .env
 .env.*
 api/.env
+api/auth.local.env
+data/llm_usage.sqlite3*
 web/.env
 !.env.example
 !api/.env.example
