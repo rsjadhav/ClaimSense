@@ -582,7 +582,7 @@ function WorkflowPopup({ steps, events, streamState, onClose }: {
   const activeStep = [...events].reverse().find(event => event.event === 'status')?.data?.step;
   const activeIndex = steps.indexOf(activeStep);
   const finalStatus = [...events].reverse().find(event => event.event === 'done')?.data?.status;
-  const completed = streamState !== 'running' && finalStatus !== undefined && finalStatus !== 'error';
+  const completed = ['complete', 'stopped'].includes(streamState) && finalStatus !== undefined && finalStatus !== 'error';
   const interruptedStep = [...events].reverse().find(event => event.event === 'interrupt')?.data?.kind;
   const pendingActions = streamState === 'waiting'
     ? [...events].reverse().find(event => event.event === 'interrupt')?.data?.actions as string[] | undefined
@@ -620,7 +620,7 @@ function WorkflowPopup({ steps, events, streamState, onClose }: {
           {events.filter(event => event.event === 'error').map((event, index) => <p className="workflow-error" key={index}>{event.data?.message || 'Workflow failed.'}</p>)}
         </div>
         <footer className="workflow-dialog-footer">
-          <span>{completed ? pendingActions?.length ? 'Graph checkpoint paused for a handler choice. Close to refresh claim details.' : 'Action node completed. Close to refresh claim details.' : streamState === 'error' ? 'Execution failed. Close to refresh claim details.' : 'This window can be closed when execution finishes.'}</span>
+          <span>{streamState === 'waiting' ? 'Graph checkpoint paused for a handler choice. Close to refresh claim details.' : completed ? 'Action node completed. Close to refresh claim details.' : streamState === 'error' ? 'Execution failed. Close to refresh claim details.' : 'This window can be closed when execution finishes.'}</span>
           <button onClick={onClose} disabled={streamState === 'running'}>Close and refresh claim</button>
         </footer>
       </section>
