@@ -1,46 +1,29 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
-import logging
 import os
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import AsyncIterator
 
-import aiosqlite
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+import aiosqlite
 from langsmith import traceable
-from openai import AsyncOpenAI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 try:
     import redis.asyncio as redis_async
 except ImportError:
     redis_async = None
 
-from .auth import create_access_token, decode_access_token, verify_password
-from .contracts import (
-    ApprovalIn,
-    ClaimAssistantDetails,
-    ClaimDetail,
-    ClaimSummary,
-    LoginIn,
-    LoginOut,
-    PayoutBreakdown,
-    PolicyChatIn,
-    PolicyChatOut,
-    TriageResult,
-)
+from .contracts import ApprovalIn, ClaimDetail, ClaimSummary, PayoutBreakdown, TriageResult
 from .policy_engine import assess_claim, screen_claimant_statement
-from .policy_store import PostgresPolicyStore
-from .prompts.registry import PromptRegistry
 from .retrieval import ClauseIndex
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
@@ -48,84 +31,12 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 MCP_URL = os.getenv("MCP_URL", "http://localhost:8001/mcp")
 MCP_READ_TOKEN = os.getenv("MCP_READ_TOKEN", "cs_read_scoped_token_2026")
 MCP_DECIDE_TOKEN = os.getenv("MCP_DECIDE_TOKEN", "cs_decide_scoped_token_2026")
-DATABASE_URL = os.getenv("DATABASE_URL", "")
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
-AUTH_USERNAME = os.getenv("AUTH_USERNAME", "PolicyHandler")
-AUTH_PASSWORD_HASH = os.getenv("AUTH_PASSWORD_HASH", "")
-AUTH_ROLE = os.getenv("AUTH_ROLE", "admin")
-LLM_INPUT_COST_PER_1M_TOKENS = float(os.getenv("LLM_INPUT_COST_PER_1M_TOKENS", "0.15"))
-LLM_OUTPUT_COST_PER_1M_TOKENS = float(os.getenv("LLM_OUTPUT_COST_PER_1M_TOKENS", "0.60"))
-EMBEDDING_INPUT_COST_PER_1M_TOKENS = float(os.getenv("EMBEDDING_INPUT_COST_PER_1M_TOKENS", "0.02"))
-logger = logging.getLogger(__name__)
 
 app = FastAPI(title="ClaimSense Triage Copilot", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 index = ClauseIndex(DATA_DIR)
-prompt_registry = PromptRegistry()
-policy_store: PostgresPolicyStore | None = None
-chat_client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")) if os.getenv("OPENAI_API_KEY") else None
 _metrics = {"runs":0,"errors":0,"guard_hits":0,"tokens":0,"cost_usd":0.0,"latencies":[],"rate_limit_waits":0,"retries":0}
 ACTION_DB = DATA_DIR / "actions.sqlite3"
-USAGE_DB = DATA_DIR / "llm_usage.sqlite3"
-
-
-@app.middleware("http")
-async def require_jwt(request: Request, call_next):
-    if request.method == "OPTIONS" or request.url.path in {"/health", "/auth/login"}:
-        return await call_next(request)
-    if len(JWT_SECRET_KEY) < 32:
-        return JSONResponse(status_code=503, content={"detail": "Authentication is not configured"})
-    authorization = request.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    user = decode_access_token(token, JWT_SECRET_KEY) if scheme.lower() == "bearer" else None
-    if user is None:
-        return JSONResponse(status_code=401, content={"detail": "Authentication required"})
-    request.state.user = user
-    return await call_next(request)
-
-
-async def _init_usage_db() -> None:
-    USAGE_DB.parent.mkdir(parents=True, exist_ok=True)
-    async with aiosqlite.connect(USAGE_DB) as db:
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS llm_usage (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                occurred_at TEXT NOT NULL,
-                model TEXT NOT NULL,
-                request_tokens INTEGER NOT NULL,
-                response_tokens INTEGER NOT NULL,
-                request_cost_usd REAL NOT NULL,
-                response_cost_usd REAL NOT NULL
-            )
-        """)
-        await db.execute("CREATE INDEX IF NOT EXISTS idx_llm_usage_occurred_at ON llm_usage(occurred_at)")
-        await db.commit()
-
-
-async def _record_llm_usage(model: str, request_tokens: int, response_tokens: int = 0) -> None:
-    if request_tokens < 0 or response_tokens < 0:
-        raise ValueError("Token counts cannot be negative")
-    if model == os.getenv("EMBEDDING_MODEL", "text-embedding-3-small"):
-        request_rate = EMBEDDING_INPUT_COST_PER_1M_TOKENS
-        response_rate = 0.0
-    else:
-        request_rate = LLM_INPUT_COST_PER_1M_TOKENS
-        response_rate = LLM_OUTPUT_COST_PER_1M_TOKENS
-    request_cost = request_tokens * request_rate / 1_000_000
-    response_cost = response_tokens * response_rate / 1_000_000
-    await _init_usage_db()
-    async with aiosqlite.connect(USAGE_DB) as db:
-        await db.execute(
-            "INSERT INTO llm_usage (occurred_at, model, request_tokens, response_tokens, request_cost_usd, response_cost_usd) VALUES (?, ?, ?, ?, ?, ?)",
-            (datetime.now(timezone.utc).isoformat(), model, request_tokens, response_tokens, request_cost, response_cost),
-        )
-        await db.commit()
-    _metrics["tokens"] += request_tokens + response_tokens
-    _metrics["cost_usd"] += request_cost + response_cost
-
-
-async def _record_embedding_usage(model: str, tokens: int) -> None:
-    await _record_llm_usage(model, tokens)
 
 
 async def _init_action_db() -> None:
@@ -182,58 +93,6 @@ async def list_action_audit(claim_id: str | None = None) -> list[dict]:
 @app.on_event("startup")
 async def startup_action_db() -> None:
     await _init_action_db()
-    await _init_usage_db()
-    global policy_store
-    if not DATABASE_URL:
-        logger.info("DATABASE_URL not configured; policy retrieval uses BM25 only")
-        return
-    try:
-        policy_store = PostgresPolicyStore(
-            DATABASE_URL,
-            openai_api_key=os.getenv("OPENAI_API_KEY"),
-            embedding_model=os.getenv("EMBEDDING_MODEL", "text-embedding-3-small"),
-            usage_callback=_record_embedding_usage,
-        )
-        await policy_store.open()
-        indexed_count = await policy_store.index_chunks(index._chunks)
-        index.semantic_store = policy_store
-        logger.info("PostgreSQL pgvector policy chunks indexed: %s", indexed_count)
-    except Exception as error:
-        logger.exception("PostgreSQL policy index unavailable; retaining BM25 fallback (%s)", type(error).__name__)
-        if policy_store:
-            await policy_store.close()
-        policy_store = None
-
-
-@app.post("/auth/login", response_model=LoginOut)
-async def login(payload: LoginIn) -> LoginOut:
-    if len(JWT_SECRET_KEY) < 32 or not AUTH_PASSWORD_HASH:
-        raise HTTPException(503, "Authentication is not configured")
-    valid_username = hmac.compare_digest(payload.username, AUTH_USERNAME)
-    valid_password = verify_password(payload.password, AUTH_PASSWORD_HASH)
-    if not (valid_username and valid_password):
-        raise HTTPException(401, "Invalid username or password")
-    token = create_access_token(AUTH_USERNAME, AUTH_ROLE, JWT_SECRET_KEY)
-    return LoginOut(access_token=token, user={"username": AUTH_USERNAME, "role": AUTH_ROLE})
-
-
-@app.get("/auth/me")
-async def authenticated_user(request: Request) -> dict[str, str]:
-    user = request.state.user
-    return {"username": user["sub"], "role": user["role"]}
-
-
-def _require_admin(request: Request) -> None:
-    if request.state.user.get("role") != "admin":
-        raise HTTPException(403, "Administrator access required")
-
-
-@app.on_event("shutdown")
-async def shutdown_policy_store() -> None:
-    if policy_store:
-        await policy_store.close()
-    if chat_client:
-        await chat_client.close()
 
 
 def _load(name: str) -> list[dict]:
@@ -322,7 +181,7 @@ async def health() -> dict:
             await redis.ping(); redis_ok=True; await redis.aclose()
     except Exception:
         redis_ok=False
-    return {"status":"ok" if (DATA_DIR.exists() and mcp_ok) else "degraded","checks":{"mcp":mcp_ok,"redis":redis_ok,"postgres":policy_store is not None,"data_loaded":DATA_DIR.exists(),"llm_key_present":bool(os.getenv("OPENAI_API_KEY"))}}
+    return {"status":"ok" if (DATA_DIR.exists() and mcp_ok) else "degraded","checks":{"mcp":mcp_ok,"redis":redis_ok,"data_loaded":DATA_DIR.exists(),"llm_key_present":bool(os.getenv("OPENAI_API_KEY"))}}
 
 
 def _percentile(values: list[int], percentile: float) -> int:
@@ -336,219 +195,6 @@ def _percentile(values: list[int], percentile: float) -> int:
 async def metrics() -> dict:
     latencies=_metrics["latencies"]
     return {**_metrics,"latency_p50_ms":_percentile(latencies,0.50),"latency_p95_ms":_percentile(latencies,0.95)}
-
-
-@app.get("/admin/llm-usage")
-async def admin_llm_usage(request: Request, month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$")) -> dict:
-    _require_admin(request)
-    selected_month = month or datetime.now(timezone.utc).strftime("%Y-%m")
-    try:
-        selected_start = datetime.strptime(selected_month, "%Y-%m").replace(tzinfo=timezone.utc)
-    except ValueError as error:
-        raise HTTPException(422, "month must be YYYY-MM") from error
-
-    month_keys = []
-    for offset in range(11, -1, -1):
-        month_index = selected_start.year * 12 + selected_start.month - 1 - offset
-        year, zero_based_month = divmod(month_index, 12)
-        month_keys.append(f"{year:04d}-{zero_based_month + 1:02d}")
-    await _init_usage_db()
-    async with aiosqlite.connect(USAGE_DB) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute("""
-            SELECT substr(occurred_at, 1, 7) AS month,
-                   SUM(request_tokens) AS request_tokens,
-                   SUM(response_tokens) AS response_tokens,
-                   SUM(request_cost_usd) AS request_cost_usd,
-                   SUM(response_cost_usd) AS response_cost_usd,
-                   COUNT(*) AS requests
-            FROM llm_usage
-            WHERE substr(occurred_at, 1, 7) BETWEEN ? AND ?
-            GROUP BY substr(occurred_at, 1, 7)
-        """, (month_keys[0], month_keys[-1]))
-        monthly_rows = {row["month"]: dict(row) for row in await cursor.fetchall()}
-        cursor = await db.execute("""
-            SELECT model, SUM(request_tokens) AS request_tokens,
-                   SUM(response_tokens) AS response_tokens,
-                   SUM(request_cost_usd) AS request_cost_usd,
-                   SUM(response_cost_usd) AS response_cost_usd,
-                   COUNT(*) AS requests
-            FROM llm_usage
-            WHERE substr(occurred_at, 1, 7) = ?
-            GROUP BY model
-            ORDER BY model
-        """, (selected_month,))
-        model_rows = [dict(row) for row in await cursor.fetchall()]
-
-    def summary_for(key: str) -> dict:
-        row = monthly_rows.get(key, {})
-        request_tokens = int(row.get("request_tokens") or 0)
-        response_tokens = int(row.get("response_tokens") or 0)
-        request_cost = float(row.get("request_cost_usd") or 0)
-        response_cost = float(row.get("response_cost_usd") or 0)
-        return {
-            "month": key,
-            "request_count": int(row.get("requests") or 0),
-            "request_tokens": request_tokens,
-            "response_tokens": response_tokens,
-            "total_tokens": request_tokens + response_tokens,
-            "request_cost_usd": request_cost,
-            "response_cost_usd": response_cost,
-            "total_cost_usd": request_cost + response_cost,
-        }
-
-    return {
-        "selected": summary_for(selected_month),
-        "months": [summary_for(key) for key in month_keys],
-        "models": model_rows,
-        "rates_per_million_tokens": {
-            "llm_input_usd": LLM_INPUT_COST_PER_1M_TOKENS,
-            "llm_output_usd": LLM_OUTPUT_COST_PER_1M_TOKENS,
-            "embedding_input_usd": EMBEDDING_INPUT_COST_PER_1M_TOKENS,
-        },
-    }
-
-
-@app.get("/ops/claim-status")
-async def operations_claim_status() -> dict:
-    policies = {policy["policy_number"]: policy for policy in _policies()}
-    history_by_customer: dict[str, list[dict]] = {}
-    for history_item in _history():
-        history_by_customer.setdefault(history_item["customer_id"], []).append(history_item)
-    latest_actions: dict[str, str] = {}
-    await _init_action_db()
-    async with aiosqlite.connect(ACTION_DB) as db:
-        cursor = await db.execute("SELECT claim_id, action FROM action_audit ORDER BY id DESC")
-        for claim_id, action in await cursor.fetchall():
-            latest_actions.setdefault(claim_id, action)
-    action_status = {
-        "approve": "approved",
-        "reject": "rejected",
-        "payout": "paid",
-        "request_documents": "documents_requested",
-        "refer_siu": "referred_to_siu",
-    }
-    status_counts: dict[str, int] = {}
-    decision_counts: dict[str, int] = {}
-    for claim in _claims():
-        policy = policies.get(claim.get("policy_number"))
-        if not policy:
-            status = str(claim.get("status", "unknown"))
-            status_counts[status] = status_counts.get(status, 0) + 1
-            continue
-        assessment = assess_claim(claim, policy, history_by_customer.get(claim["customer_id"], []))
-        decision = str(assessment["decision"])
-        decision_counts[decision] = decision_counts.get(decision, 0) + 1
-        if claim.get("status") != "open":
-            status = str(claim["status"])
-        elif claim["claim_id"] in latest_actions:
-            status = action_status.get(latest_actions[claim["claim_id"]], "action_recorded")
-        else:
-            status = {
-                "COVERED": "awaiting_handler_approval",
-                "NOT_COVERED": "awaiting_handler_approval",
-                "NEEDS_INFO": "awaiting_documents",
-                "REFER_SIU": "awaiting_siu_review",
-            }[decision]
-        status_counts[status] = status_counts.get(status, 0) + 1
-    return {
-        "total_claims": len(_claims()),
-        "status_counts": status_counts,
-        "decision_counts": decision_counts,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-
-@app.post("/policy/chat", response_model=PolicyChatOut)
-async def policy_chat(payload: PolicyChatIn) -> PolicyChatOut:
-    product = payload.product
-    mentioned_claim = re.search(r"\bCLM-\d+\b", payload.question, re.IGNORECASE)
-    claim_id = mentioned_claim.group(0).upper() if mentioned_claim else payload.claim_id
-    claim_context: dict | None = None
-    if claim_id:
-        claim = _get_claim(claim_id)
-        product = claim["product"]
-        policy = _policy_for_claim(claim)
-        history = [item for item in _history() if item["customer_id"] == claim["customer_id"]]
-        assessment = assess_claim(claim, policy, history)
-        statement_guard = screen_claimant_statement(claim["claimant_statement"])
-        vehicle = claim.get("vehicle")
-        claim_context = {
-            "claim_id": claim["claim_id"],
-            "policy_number": claim["policy_number"],
-            "product": claim["product"],
-            "claim_type": claim["claim_type"],
-            "status": claim["status"],
-            "incident_date": claim["incident_date"],
-            "reported_date": claim["reported_date"],
-            "claimed_amount": claim.get("claimed_amount"),
-            "documents_received": claim.get("documents_received", []),
-            "claimant_statement": statement_guard["redacted_statement"],
-            "vehicle": {
-                "make_model": vehicle.get("make_model"),
-                "age_years": vehicle.get("age_years"),
-            } if vehicle else None,
-            "estimate": claim.get("estimate"),
-            "policy": {
-                "inception_date": policy.get("inception_date"),
-                "expiry_date": policy.get("expiry_date"),
-                "sum_insured": policy.get("sum_insured"),
-                "deductible": policy.get("deductible"),
-                "currency": policy.get("currency", "INR"),
-            },
-            "provisional_assessment": {
-                "decision": assessment["decision"],
-                "payout_amount": assessment["payout_amount"],
-                "missing_documents": assessment["missing_documents"],
-                "fraud_indicators": assessment["fraud_indicators"],
-            },
-        }
-    question_guard = screen_claimant_statement(payload.question)
-    safe_question = str(question_guard["redacted_statement"])
-    details_requested = bool(re.search(r"\b(details?|overview|summary|summari[sz]e)\b", safe_question, re.IGNORECASE))
-    if claim_context and details_requested:
-        return PolicyChatOut(
-            answer="Claim details retrieved.",
-            claim=ClaimAssistantDetails.model_validate(claim_context),
-        )
-
-    hits = await index.search_clauses(safe_question, product=product, k=6)
-    if not hits and not claim_context:
-        return PolicyChatOut(answer="I could not find a relevant policy clause. Please check the product wording or ask a licensed handler.")
-
-    citations = list(dict.fromkeys(hit.clause_id for hit in hits))
-    policy_answer = ""
-    if chat_client:
-        prompt = prompt_registry.render(
-            "policy_qa_v1.j2",
-            question=safe_question,
-            product=product or "all products",
-            clauses=hits,
-            claim_data=json.dumps(claim_context, ensure_ascii=False) if claim_context else "null",
-        )
-        try:
-            completion = await chat_client.chat.completions.create(
-                model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0,
-                max_tokens=350,
-            )
-        except Exception as error:
-            logger.warning("Policy Q&A model unavailable; returning retrieved wording: %s", type(error).__name__)
-            if hits:
-                policy_answer = "Relevant policy wording: " + " ".join(f"[{hit.clause_id}] {hit.text}" for hit in hits[:3])
-        else:
-            policy_answer = completion.choices[0].message.content or "The retrieved wording did not produce an answer. Please review the clauses below."
-            if completion.usage:
-                await _record_llm_usage(
-                    completion.model or os.getenv("LLM_MODEL", "gpt-4o-mini"),
-                    completion.usage.prompt_tokens,
-                    completion.usage.completion_tokens,
-                )
-    elif hits:
-        policy_answer = "Relevant policy wording: " + " ".join(f"[{hit.clause_id}] {hit.text}" for hit in hits[:3])
-
-    return PolicyChatOut(answer=policy_answer, citations=citations, sources=hits)
 
 
 @app.get("/claims", response_model=list[ClaimSummary])
@@ -635,8 +281,6 @@ async def triage_stream(claim_id: str) -> AsyncIterator[str]:
     clauses=await index.search_clauses(claim["claimant_statement"],claim["product"],k=6)
     for hit in clauses:
         yield await send("evidence",{"clause_id":hit.clause_id,"title":hit.title,"text":hit.text,"rrf_score":hit.rrf_score,"rerank_score":hit.rerank_score})
-    yield await send("status",{"step":"motor_coverage_specialist","message":"Evaluating coverage and exclusions"})
-    yield await send("status",{"step":"settlement_calculator","message":"Calculating provisional settlement"})
     try:
         result=await run_assessment(claim_id)
         result.thread_id=thread
@@ -644,7 +288,6 @@ async def triage_stream(claim_id: str) -> AsyncIterator[str]:
         yield await send("error",{"message":str(error)}); yield await send("done",{"status":"error"}); return
     yield await send("status",{"step":"critic_guard","message":"Validating citations and settlement"})
     yield await send("decision",result.model_dump())
-    yield await send("status",{"step":"approval_gate","message":"Waiting for licensed handler review"})
     if result.status=="awaiting_approval":
         yield await send("approval_required",{"claim_id":claim_id,"decision":result.decision,"payout_amount":result.payout_amount})
     yield await send("done",{"status":result.status,"claim_id":claim_id})

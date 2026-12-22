@@ -23,7 +23,6 @@ dependencies = [
   "prometheus-client>=0.21",
   "python-dotenv>=1.0",
   "langgraph-checkpoint-sqlite>=3.2.0",
-  "asyncpg>=0.30",
 ]
 
 [dependency-groups]

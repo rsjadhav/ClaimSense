@@ -7,12 +7,10 @@ from rank_bm25 import BM25Okapi
 from langsmith import traceable
 
 from .contracts import ClauseHit
-from .policy_store import PostgresPolicyStore
 
 
 class ClauseIndex:
     def __init__(self, data_dir: Path) -> None:
-        self.semantic_store: PostgresPolicyStore | None = None
         self._chunks: list[dict[str, str]] = []
         wording_dir = data_dir / "policy_wordings"
         if not wording_dir.exists():
@@ -23,7 +21,7 @@ class ClauseIndex:
             matches = list(re.finditer(r"^## ([A-Z]+-\d+\.\d+) ([^\n]+)\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL))
             for match in matches:
                 self._chunks.append({"clause_id":match.group(1),"title":match.group(2).strip(),"product":product,"text":match.group(3).strip()})
-        tokens = [re.findall(r"[a-z0-9]+", chunk["text"].lower()) for chunk in self._chunks]
+        tokens = [re.findall(r"[a-z0-Z]+", chunk["text"].lower()) for chunk in self._chunks]
         self._bm25 = BM25Okapi(tokens) if tokens else None
 
     def _decompose(self, query: str) -> list[str]:
@@ -46,7 +44,7 @@ class ClauseIndex:
         subqueries = self._decompose(query)
         if self._bm25 is not None:
             for subquery in subqueries:
-                terms = re.findall(r"[a-z0-9]+", subquery.lower())
+                terms = re.findall(r"[a-z0-Z]+", subquery.lower())
                 raw_scores = self._bm25.get_scores(terms)
                 ranked = sorted(
                     [(float(score), chunk) for chunk, score in zip(self._chunks, raw_scores) if chunk in candidates],
@@ -57,32 +55,16 @@ class ClauseIndex:
                     rrf[clause_id] = rrf.get(clause_id, 0.0) + 1.0 / (60.0 + rank)
                     positions[clause_id] = chunk
 
-        if self.semantic_store is not None:
-            try:
-                semantic_hits = await self.semantic_store.search(query, product, limit=12)
-                for rank, hit in enumerate(semantic_hits, start=1):
-                    clause_id = str(hit["clause_id"])
-                    rrf[clause_id] = rrf.get(clause_id, 0.0) + 1.0 / (60.0 + rank)
-                    positions[clause_id] = {
-                        "clause_id": clause_id,
-                        "title": str(hit["title"]),
-                        "product": str(hit["product"]),
-                        "text": str(hit["text"]),
-                    }
-            except Exception:
-                # Keep BM25 available if PostgreSQL or the embedding endpoint is temporarily unavailable.
-                pass
-
         if not rrf:
             ranked_chunks = candidates[:k]
         else:
             ranked_chunks = [positions[clause_id] for clause_id, _ in sorted(rrf.items(), key=lambda item: item[1], reverse=True)][:12]
 
-        query_terms = set(re.findall(r"[a-z0-9]+", query.lower()))
+        query_terms = set(re.findall(r"[a-z0-Z]+", query.lower()))
         reranked: list[tuple[float, dict[str, str]]] = []
         for chunk in ranked_chunks:
             text = f"{chunk['clause_id']} {chunk['title']} {chunk['text']}".lower()
-            chunk_terms = set(re.findall(r"[a-z0-9]+", text))
+            chunk_terms = set(re.findall(r"[a-z0-Z]+", text))
             overlap = len(query_terms & chunk_terms) / max(len(query_terms), 1)
             id_bonus = 0.25 if any(token in text for token in query_terms if token in chunk["clause_id"].lower()) else 0.0
             reranked.append((overlap + id_bonus, chunk))
