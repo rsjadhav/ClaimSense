@@ -35,7 +35,13 @@ class ClauseIndex:
         return subqueries
 
     @traceable(name="claimsense.retrieval.hybrid", run_type="retriever")
-    async def search_clauses(self, query: str, product: str | None = None, k: int = 5) -> list[ClauseHit]:
+    async def search_clauses(
+        self,
+        query: str,
+        product: str | None = None,
+        k: int = 5,
+        use_semantic: bool = True,
+    ) -> list[ClauseHit]:
         allowed = {"GENERAL", product} if product else None
         candidates = [chunk for chunk in self._chunks if allowed is None or chunk["product"] in allowed]
         if not candidates:
@@ -57,7 +63,7 @@ class ClauseIndex:
                     rrf[clause_id] = rrf.get(clause_id, 0.0) + 1.0 / (60.0 + rank)
                     positions[clause_id] = chunk
 
-        if self.semantic_store is not None:
+        if self.semantic_store is not None and use_semantic:
             try:
                 semantic_hits = await self.semantic_store.search(query, product, limit=12)
                 for rank, hit in enumerate(semantic_hits, start=1):

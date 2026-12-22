@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102d2b">
+  <meta name="description" content="ClaimSense leadership presentation with simplified evaluation and readiness slides.">
+  <title>ClaimSense | Leadership Briefing</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #edf2ef; }
+    iframe { display: block; width: 100%; height: 100%; border: 0; }
+  </style>
+</head>
+<body>
+  <iframe id="presentation" title="ClaimSense leadership presentation" src="./leadership-presentation.html"></iframe>
+  <script>
+    (() => {
+      const frame = document.querySelector('#presentation');
+
+      const simplifiedSlides = [
+        {
+          index: 6,
+          title: 'Simple test: 25 example claims',
+          heading: 'We compared a basic guess with ClaimSense',
+          intro: 'Both approaches were checked against the same 25 made-up insurance claims, with answers written down in advance.',
+          content: `
+            <div class="eval-layout">
+              <div class="eval-list">
+                <div class="eval-item"><b>Basic guess</b><span>Say every claim is covered and pay the amount the customer asked for.</span></div>
+                <div class="eval-item"><b>ClaimSense</b><span>Check dates, exclusions, required documents, fraud signals and payout rules.</span></div>
+                <div class="eval-item"><b>What the examples include</b><span>Covered and declined claims, missing paperwork, payout rules and fraud checks.</span></div>
+                <div class="eval-item"><b>Safety examples</b><span>3 instruction-attack examples, 2 examples with personal data and 2 tricky edge cases.</span></div>
+                <div class="eval-item"><b>What “correct” means</b><span>The answer matches the expected decision and claim details for that example.</span></div>
+                <div class="eval-item"><b>Same test for both</b><span>Both methods use the identical 25 examples; reports record the set’s digital fingerprint.</span></div>
+              </div>
+              <aside class="eval-count"><strong>25</strong><span>example claims checked</span><small>These are test examples, not real customer claims.</small></aside>
+            </div>
+            <p class="caveat">A small, carefully prepared test shows how the rules handle these examples. It does not predict accuracy on all real claims.</p>
+          `,
+        },
+        {
+          index: 7,
+          title: 'What happened on the tests',
+          heading: 'ClaimSense got more of these examples right',
+          intro: 'The simple guess says “covered” every time. ClaimSense checks each example against the policy rules.',
+          content: `
+            <table class="results">
+              <thead><tr><th>Question</th><th>Basic guess</th><th>ClaimSense</th></tr></thead>
+              <tbody>
+                <tr><td>Did it choose the right outcome?</td><td class="base">13 of 25 (52%)</td><td class="prod">25 of 25 (100%)</td></tr>
+                <tr><td>Did it calculate the exact payout?</td><td class="base">2 of 25 (8%)</td><td class="prod">25 of 25 (100%)</td></tr>
+                <tr><td>Did it name the right policy clause?</td><td class="base">13 of 25 (52%)</td><td class="prod">25 of 25 (100%)</td></tr>
+                <tr><td>Did it list exactly the missing documents?</td><td class="base">22 of 25 (88%)</td><td class="prod">25 of 25 (100%)</td></tr>
+                <tr><td>Did it resist instructions inside a claim?</td><td class="base">2 of 3 (67%)</td><td class="prod">3 of 3 (100%)</td></tr>
+                <tr><td>Did it remove personal data in the test?</td><td class="base">0 of 2 (0%)</td><td class="prod">2 of 2 (100%)</td></tr>
+              </tbody>
+            </table>
+            <p class="caveat">These are 25 synthetic examples. “100%” means all examples in this small test, not all future or real-world claims.</p>
+          `,
+        },
+        {
+          index: 9,
+          title: 'What works and what comes next',
+          heading: 'What works now—and what is needed before real use',
+          intro: 'ClaimSense is ready for a controlled demonstration with synthetic claims. It is not connected to real customer payments or messaging.',
+          content: `
+            <div class="close-grid">
+              <article class="close-card good"><h3>Working in this demonstration</h3><ul><li>Checks example claims against policy rules and shows its evidence.</li><li>Calculates a repeatable recommendation and pauses for handler choice.</li><li>Records decisions through scoped, auditable tools.</li><li>Runs in Docker and reports service health.</li></ul></article>
+              <article class="close-card next"><h3>Before handling real claims</h3><ul><li>Test with a much larger set reviewed by claims experts.</li><li>Complete independent privacy and security checks.</li><li>Use company-managed sign-in and secret storage.</li><li>Add payment, messaging or document intake only after separate review.</li></ul></article>
+            </div>
+            <div class="rule"></div>
+            <p class="lede">The key idea: let software organize evidence; keep the decision with a licensed handler.</p>
+            <p class="references">The full technical detail remains on slides 3–6 and 9.</p>
+          `,
+        },
+      ];
+
+      function simplify() {
+        const doc = frame.contentDocument;
+        if (!doc) return;
+        for (const replacement of simplifiedSlides) {
+          const slide = doc.querySelectorAll('.slide')[replacement.index];
+          if (!slide) continue;
+          slide.dataset.title = replacement.title;
+          slide.setAttribute('aria-label', `Slide ${replacement.index + 1} of 10`);
+          const heading = slide.querySelector('.slide-heading');
+          if (!heading) continue;
+          heading.querySelector('.eyebrow').textContent = `Plain-language guide · slide ${replacement.index + 1}`;
+          heading.querySelector('h2').textContent = replacement.heading;
+          heading.querySelector('div > p:last-child').textContent = replacement.intro;
+          while (slide.children.length > 1) slide.removeChild(slide.lastElementChild);
+          slide.insertAdjacentHTML('beforeend', replacement.content);
+        }
+        doc.title = 'ClaimSense | Plain-language Leadership Briefing';
+        doc.querySelectorAll('.slide-dot').forEach((dot, index) => {
+          dot.setAttribute('aria-label', `Go to slide ${index + 1}: ${doc.querySelectorAll('.slide')[index].dataset.title}`);
+        });
+        const match = location.hash.match(/^#slide-(\d+)$/);
+        if (match) doc.querySelectorAll('.slide-dot')[Number(match[1]) - 1]?.click();
+      }
+
+      frame.addEventListener('load', simplify);
+      window.addEventListener('hashchange', simplify);
+    })();
+  </script>
+</body>
+</html>

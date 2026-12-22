@@ -1,7 +1,7 @@
 import asyncio
 
 from api.app.policy_engine import assess_claim, screen_claimant_statement
-from api.app.policy_store import CHUNK_OVERLAP, CHUNK_WORDS, _offline_embedding, split_clause
+from api.app.policy_store import CHUNK_OVERLAP, CHUNK_WORDS, PostgresPolicyStore, _offline_embedding, split_clause
 
 
 def motor_claim(kind: str = "collision") -> dict:
@@ -49,6 +49,26 @@ def test_offline_embedding_has_expected_vector_size_and_normalization():
     vector = _offline_embedding("MOTOR deductible collision policy wording")
     assert len(vector) == 1536
     assert 0.99 < sum(value * value for value in vector) ** 0.5 < 1.01
+
+
+def test_embedding_client_uses_configured_timeout_and_retry_limits(monkeypatch):
+    options: dict = {}
+
+    def fake_client(**kwargs):
+        options.update(kwargs)
+        return object()
+
+    monkeypatch.setattr("api.app.policy_store.AsyncOpenAI", fake_client)
+
+    PostgresPolicyStore(
+        "postgresql://unused",
+        openai_api_key="test-key",
+        timeout_seconds=7,
+        max_retries=2,
+    )
+
+    assert options["timeout"] == 7
+    assert options["max_retries"] == 2
 
 
 def test_policy_chat_returns_retrieved_citations(monkeypatch):
@@ -125,3 +145,33 @@ def test_policy_question_uses_chat_model_and_records_provider_usage(monkeypatch)
     assert result.model_used == "gpt-4o-mini-2024-07-18"
     assert result.model_fallback_reason is None
     assert usage_records == [("gpt-4o-mini-2024-07-18", 42, 8)]
+
+
+def test_policy_chat_skips_model_when_run_cost_budget_is_exceeded(monkeypatch):
+    from types import SimpleNamespace
+
+    from api.app import main
+    from api.app.contracts import PolicyChatIn
+
+    calls = 0
+
+    class FakeCompletions:
+        async def create(self, **_kwargs):
+            nonlocal calls
+            calls += 1
+            raise AssertionError("The model must not be called above the run budget")
+
+    monkeypatch.setattr(main, "chat_client", SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions())))
+    monkeypatch.setattr(main, "MAX_COST_USD_PER_CLAIM", 0.00000001)
+    monkeypatch.setattr(main.index, "semantic_store", None)
+
+    result = asyncio.run(
+        main.policy_chat(
+            PolicyChatIn(question="What is the MOTOR collision deductible?", product="MOTOR")
+        )
+    )
+
+    assert result.answer_source == "retrieval"
+    assert "cost limit" in result.model_fallback_reason
+    assert result.citations
+    assert calls == 0

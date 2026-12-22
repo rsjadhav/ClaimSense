@@ -65,12 +65,13 @@ async def test_frozen_claim_cannot_be_triaged_again(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 async def test_graph_action_writer_freezes_before_recording_side_effects(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "ACTION_DB", tmp_path / "actions.sqlite3")
-    outbox_actions: list[str] = []
-    monkeypatch.setattr(
-        main,
-        "_append_mcp_outbox",
-        lambda name, _record: outbox_actions.append(name) or {"status": "recorded"},
-    )
+    mcp_actions: list[tuple[str, dict]] = []
+
+    async def record_mcp_action(name: str, arguments: dict) -> dict:
+        mcp_actions.append((name, arguments))
+        return {"status": "recorded"}
+
+    monkeypatch.setattr(main, "_call_mcp_tool", record_mcp_action)
     state = {
         "claim_id": "CLM-TEST-4",
         "thread_id": "thread-action",
@@ -94,7 +95,49 @@ async def test_graph_action_writer_freezes_before_recording_side_effects(monkeyp
     assert outcome["status"] == "recorded"
     assert freeze is not None
     assert freeze["action"] == "approve"
-    assert outbox_actions == ["decisions.jsonl"]
+    assert mcp_actions == [(
+        "record_decision",
+        {
+            "claim_id": "CLM-TEST-4",
+            "decision": "NOT_COVERED",
+            "primary_clause": "MOTOR-4.3",
+            "payout_amount": 0,
+            "approved_by": "Authenticated Handler",
+            "idempotency_key": "approve-thread-action",
+        },
+    )]
+
+
+@pytest.mark.asyncio
+async def test_failed_mcp_action_releases_claim_freeze(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "ACTION_DB", tmp_path / "actions.sqlite3")
+
+    async def fail_mcp_action(_name: str, _arguments: dict) -> dict:
+        raise HTTPException(503, "MCP unavailable")
+
+    monkeypatch.setattr(main, "_call_mcp_tool", fail_mcp_action)
+    state = {
+        "claim_id": "CLM-TEST-MCP-FAIL",
+        "thread_id": "thread-mcp-fail",
+        "selected_action": {
+            "action": "approve",
+            "reviewer": "Authenticated Handler",
+            "note": "",
+            "payout_override": None,
+        },
+        "result": {
+            "decision": "NOT_COVERED",
+            "primary_clause": "MOTOR-4.3",
+            "payout_amount": 0,
+        },
+        "policy": {"sum_insured": 850000},
+    }
+
+    with pytest.raises(HTTPException) as error:
+        await main._write_graph_action(state, "approve")
+
+    assert error.value.status_code == 503
+    assert await main._get_claim_freeze("CLM-TEST-MCP-FAIL") is None
 
 
 @pytest.mark.asyncio

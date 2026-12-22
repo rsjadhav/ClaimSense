@@ -5,18 +5,24 @@ Aster General Insurance claims triage copilot monorepo.
 ## Quick start
 
 ```bash
-python scripts/generate_claims_data.py --seed 42 --claims 60 --out data
-docker compose up --build
+uv run python scripts/generate_claims_data.py --seed 42 --claims 60 --out data
+uv run python scripts/setup_local_auth.py
+docker compose up --build -d
 ```
 
-API: http://localhost/api/health
-UI: http://localhost
-Admin dashboard: http://localhost/admin
+Docker UI: http://localhost:3000
+Integrated UI: http://localhost
+API health: http://localhost:8000/health
+Admin dashboard: http://localhost:3000/admin
 
-The local API container loads ignored credentials from `api/auth.local.env`; set
-`AUTH_USERNAME`, `AUTH_PASSWORD_HASH` (`scrypt:salt:hash` format), and a unique
-`JWT_SECRET_KEY` there for other environments. Token-cost rates are configurable
-per million tokens through `LLM_INPUT_COST_PER_1M_TOKENS`,
+`setup_local_auth.py` prompts for a local handler password and writes a scrypt
+hash plus a fresh JWT secret to ignored `api/auth.local.env`. It never prints or
+stores the plaintext password. Optional model and tracing settings can be
+provided through `api/.env`; without an API key the app uses offline retrieval
+and structured claim data. For non-local deployments, provide strong unique
+credentials and MCP tokens through the environment rather than using Compose's
+local demonstration defaults. Token-cost rates are configurable per million
+tokens through `LLM_INPUT_COST_PER_1M_TOKENS`,
 `LLM_OUTPUT_COST_PER_1M_TOKENS`, and `EMBEDDING_INPUT_COST_PER_1M_TOKENS`.
 The defaults for `gpt-4o-mini` are $0.15 per million input tokens and $0.60
 per million output tokens, based on the [OpenAI API pricing page](https://developers.openai.com/api/docs/pricing).
