@@ -95,23 +95,30 @@ class ScopeMiddleware(BaseHTTPMiddleware):
             except json.JSONDecodeError:
                 payload = {}
 
-            tool_name = payload.get("params", {}).get("name", "")
-            read_tools = {"list_open_claims", "get_claim", "get_policy", "get_claim_history", "request_documents", "refer_to_siu"}
-            decide_tools = {"record_decision", "issue_payout"}
-            if tool_name in decide_tools:
-                allowed = token == DECIDE_TOKEN
-                if not allowed:
-                    return JSONResponse({"error":{"code":"PERMISSION_DENIED","message":"MCP_DECIDE_TOKEN required","tool":tool_name}}, status_code=403)
-            elif tool_name in read_tools:
-                allowed = token in {READ_TOKEN, DECIDE_TOKEN}
-                if not allowed:
-                    return JSONResponse({"error":{"code":"PERMISSION_DENIED","message":"MCP_READ_TOKEN required","tool":tool_name}}, status_code=403)
+            if payload.get("method") == "tools/call":
+                tool_name = payload.get("params", {}).get("name", "")
+                read_tools = {"list_open_claims", "get_claim", "get_policy", "get_claim_history"}
+                decide_tools = {"request_documents", "refer_to_siu", "record_decision", "issue_payout"}
+                if tool_name in decide_tools:
+                    allowed = token == DECIDE_TOKEN
+                    if not allowed:
+                        return JSONResponse({"error":{"code":"PERMISSION_DENIED","message":"MCP_DECIDE_TOKEN required","tool":tool_name}}, status_code=403)
+                elif tool_name in read_tools:
+                    allowed = token in {READ_TOKEN, DECIDE_TOKEN}
+                    if not allowed:
+                        return JSONResponse({"error":{"code":"PERMISSION_DENIED","message":"MCP_READ_TOKEN required","tool":tool_name}}, status_code=403)
+                else:
+                    return JSONResponse({"error":{"code":"PERMISSION_DENIED","message":"Tool is not allow-listed","tool":tool_name}}, status_code=403)
 
         return await call_next(request)
 
 
 app = mcp.streamable_http_app() if FastMCP is not None else None
 if app is not None:
+    async def health(_request: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok"})
+
+    app.add_route("/health", health, methods=["GET"])
     app.add_middleware(ScopeMiddleware)
 
 if __name__ == "__main__":

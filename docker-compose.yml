@@ -30,9 +30,13 @@ services:
     build:
       context: .
       dockerfile: mcp_server/Dockerfile
-    env_file: api/.env
+    env_file:
+      - path: api/.env
+        required: false
     environment:
       DATA_DIR: /app/data
+      MCP_READ_TOKEN: ${MCP_READ_TOKEN:-cs_read_scoped_token_2026}
+      MCP_DECIDE_TOKEN: ${MCP_DECIDE_TOKEN:-cs_decide_scoped_token_2026}
     volumes:
       - ./data:/app/data
     ports: ["8001:8001"]
@@ -43,12 +47,17 @@ services:
       dockerfile: api/Dockerfile
     env_file:
       - path: api/.env
+        required: false
       - path: api/auth.local.env
         required: false
     environment:
       DATA_DIR: /app/data
       DATABASE_URL: postgresql://claimsense:claimsense-local-dev@postgres:5432/claimsense
       EMBEDDING_MODEL: text-embedding-3-small
+      MCP_URL: http://claims-mcp:8001/mcp
+      MCP_READ_TOKEN: ${MCP_READ_TOKEN:-cs_read_scoped_token_2026}
+      MCP_DECIDE_TOKEN: ${MCP_DECIDE_TOKEN:-cs_decide_scoped_token_2026}
+      REDIS_URL: redis://redis:6379/0
     volumes:
       - ./data:/app/data
     depends_on:
@@ -56,12 +65,20 @@ services:
       redis: {condition: service_healthy}
       claims-mcp: {condition: service_started}
     ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request; response = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3); assert json.load(response)['status'] == 'ok'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
   worker:
     container_name: claimsense-worker
     build:
       context: .
       dockerfile: api/worker.Dockerfile
-    env_file: api/.env
+    env_file:
+      - path: api/.env
+        required: false
     environment:
       DATA_DIR: /app/data
     volumes:
@@ -74,6 +91,11 @@ services:
       context: ./web
       dockerfile: Dockerfile
     ports: ["3000:80"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
   nginx:
     container_name: claimsense-nginx
     image: nginx:alpine

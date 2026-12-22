@@ -49,11 +49,17 @@ class PostgresPolicyStore:
         openai_api_key: str | None = None,
         embedding_model: str = "text-embedding-3-small",
         usage_callback: Callable[[str, int], Awaitable[None]] | None = None,
+        timeout_seconds: float = 30,
+        max_retries: int = 3,
     ) -> None:
         self.database_url = database_url
         self.embedding_model = embedding_model
         self.usage_callback = usage_callback
-        self.client = AsyncOpenAI(api_key=openai_api_key) if openai_api_key else None
+        self.client = AsyncOpenAI(
+            api_key=openai_api_key,
+            timeout=timeout_seconds,
+            max_retries=max_retries,
+        ) if openai_api_key else None
         self.pool: asyncpg.Pool | None = None
         self._embedding_semaphore = asyncio.Semaphore(4)
 

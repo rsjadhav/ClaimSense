@@ -19,6 +19,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from langsmith import traceable
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
 from openai import AsyncOpenAI
 
 try:
@@ -57,6 +59,20 @@ AUTH_ROLE = os.getenv("AUTH_ROLE", "admin")
 LLM_INPUT_COST_PER_1M_TOKENS = float(os.getenv("LLM_INPUT_COST_PER_1M_TOKENS", "0.15"))
 LLM_OUTPUT_COST_PER_1M_TOKENS = float(os.getenv("LLM_OUTPUT_COST_PER_1M_TOKENS", "0.60"))
 EMBEDDING_INPUT_COST_PER_1M_TOKENS = float(os.getenv("EMBEDDING_INPUT_COST_PER_1M_TOKENS", "0.02"))
+MAX_COST_USD_PER_CLAIM = float(os.getenv("MAX_COST_USD_PER_CLAIM", "0.02"))
+MAX_STEPS = int(os.getenv("MAX_STEPS", "12"))
+LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "3"))
+LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
+MAX_POLICY_CHAT_COMPLETION_TOKENS = 350
+MAX_POLICY_CHAT_PROMPT_BYTES = 10_000
+MAX_CLAIMANT_QUERY_CHARS = 4_000
+MAX_EMBEDDING_INPUT_BYTES = min(
+    MAX_CLAIMANT_QUERY_CHARS * 4,
+    int(MAX_COST_USD_PER_CLAIM * 1_000_000 / EMBEDDING_INPUT_COST_PER_1M_TOKENS)
+    if EMBEDDING_INPUT_COST_PER_1M_TOKENS > 0 else MAX_CLAIMANT_QUERY_CHARS * 4,
+)
+if MAX_COST_USD_PER_CLAIM <= 0 or MAX_STEPS <= 0:
+    raise ValueError("MAX_COST_USD_PER_CLAIM and MAX_STEPS must be positive")
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="ClaimSense Triage Copilot", version="1.0.0")
@@ -64,7 +80,12 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 index = ClauseIndex(DATA_DIR)
 prompt_registry = PromptRegistry()
 policy_store: PostgresPolicyStore | None = None
-chat_client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"), base_url=os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")) if os.getenv("OPENAI_API_KEY") else None
+chat_client = AsyncOpenAI(
+    api_key=os.getenv("OPENAI_API_KEY"),
+    base_url=os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
+    timeout=LLM_TIMEOUT_SECONDS,
+    max_retries=LLM_MAX_RETRIES,
+) if os.getenv("OPENAI_API_KEY") else None
 _metrics = {"runs":0,"errors":0,"guard_hits":0,"tokens":0,"cost_usd":0.0,"latencies":[],"rate_limit_waits":0,"retries":0}
 ACTION_DB = DATA_DIR / "actions.sqlite3"
 USAGE_DB = DATA_DIR / "llm_usage.sqlite3"
@@ -130,6 +151,19 @@ async def _record_llm_usage(model: str, request_tokens: int, response_tokens: in
 
 async def _record_embedding_usage(model: str, tokens: int) -> None:
     await _record_llm_usage(model, tokens)
+
+
+def _limit_utf8(value: str, max_bytes: int) -> str:
+    return value.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def _estimated_policy_chat_cost(prompt: str, embedding_query: str) -> float:
+    prompt_bytes = len(prompt.encode("utf-8"))
+    embedding_bytes = len(embedding_query.encode("utf-8"))
+    input_cost = prompt_bytes * LLM_INPUT_COST_PER_1M_TOKENS
+    output_cost = MAX_POLICY_CHAT_COMPLETION_TOKENS * LLM_OUTPUT_COST_PER_1M_TOKENS
+    embedding_cost = embedding_bytes * EMBEDDING_INPUT_COST_PER_1M_TOKENS
+    return (input_cost + output_cost + embedding_cost) / 1_000_000
 
 
 async def _init_action_db() -> None:
@@ -234,6 +268,16 @@ async def _freeze_claim_action(
         }
 
 
+async def _release_claim_freeze(thread_id: str, claim_id: str) -> None:
+    await _init_action_db()
+    async with aiosqlite.connect(ACTION_DB) as db:
+        await db.execute(
+            "DELETE FROM claim_freezes WHERE claim_id = ? AND thread_id = ?",
+            (claim_id, thread_id),
+        )
+        await db.commit()
+
+
 async def _ensure_claim_not_frozen(claim_id: str) -> None:
     frozen = await _get_claim_freeze(claim_id)
     if frozen:
@@ -299,6 +343,8 @@ async def startup_action_db() -> None:
             openai_api_key=os.getenv("OPENAI_API_KEY"),
             embedding_model=os.getenv("EMBEDDING_MODEL", "text-embedding-3-small"),
             usage_callback=_record_embedding_usage,
+            timeout_seconds=LLM_TIMEOUT_SECONDS,
+            max_retries=LLM_MAX_RETRIES,
         )
         await policy_store.open()
         indexed_count = await policy_store.index_chunks(index._chunks)
@@ -380,19 +426,40 @@ def _policy_for_claim(claim: dict) -> dict:
     raise HTTPException(404, "Policy not found")
 
 
-def _append_mcp_outbox(filename: str, record: dict) -> dict:
-    destination = DATA_DIR / "outbox" / filename
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    record = {**record, "timestamp": datetime.now(timezone.utc).isoformat()}
-    key = record.get("idempotency_key")
-    existing = []
-    if destination.exists():
-        existing = [json.loads(line) for line in destination.read_text(encoding="utf-8").splitlines() if line]
-    if key and any(row.get("idempotency_key") == key for row in existing):
-        return {"status":"deduplicated","idempotency_key":key}
-    with destination.open("a",encoding="utf-8") as file:
-        file.write(json.dumps(record,ensure_ascii=False)+"\n")
-    return {"status":"recorded","idempotency_key":key}
+async def _call_mcp_tool(tool_name: str, arguments: dict) -> dict:
+    headers = {"Authorization": f"Bearer {MCP_DECIDE_TOKEN}"}
+    try:
+        async with streamablehttp_client(MCP_URL, headers=headers) as (read_stream, write_stream, _):
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                result = await session.call_tool(tool_name, arguments)
+    except Exception as error:
+        logger.warning("MCP tool call failed for %s: %s", tool_name, type(error).__name__)
+        raise HTTPException(503, f"MCP action tool '{tool_name}' is unavailable") from error
+    if result.isError:
+        raise HTTPException(502, f"MCP action tool '{tool_name}' rejected the request")
+    structured = getattr(result, "structuredContent", None)
+    payload = structured.get("result") if isinstance(structured, dict) else None
+    if isinstance(payload, dict):
+        return payload
+    raise HTTPException(502, f"MCP action tool '{tool_name}' returned an invalid response")
+
+
+async def _freeze_and_call_mcp(
+    thread_id: str,
+    claim_id: str,
+    action: str,
+    reviewer: str | None,
+    note: str | None,
+    tool_name: str,
+    arguments: dict,
+) -> dict:
+    await _freeze_claim_action(thread_id, claim_id, action, reviewer, note)
+    try:
+        return await _call_mcp_tool(tool_name, arguments)
+    except Exception:
+        await _release_claim_freeze(thread_id, claim_id)
+        raise
 
 
 def _load_graph_claim(claim_id: str) -> tuple[dict, dict, list[dict]]:
@@ -403,10 +470,14 @@ def _load_graph_claim(claim_id: str) -> tuple[dict, dict, list[dict]]:
 
 
 async def _retrieve_graph_clauses(claim: dict) -> list[dict]:
+    query = str(claim["claimant_statement"])[:MAX_CLAIMANT_QUERY_CHARS]
+    if MAX_EMBEDDING_INPUT_BYTES:
+        query = _limit_utf8(query, MAX_EMBEDDING_INPUT_BYTES)
     clauses = await index.search_clauses(
-        str(claim["claimant_statement"]),
+        query,
         product=str(claim["product"]),
         k=6,
+        use_semantic=MAX_EMBEDDING_INPUT_BYTES > 0,
     )
     return [clause.model_dump() for clause in clauses]
 
@@ -435,8 +506,18 @@ async def _write_graph_action(state: AgentState, action: str) -> dict:
             "reviewer": reviewer,
             "note": note,
         }
-        await _freeze_claim_action(thread_id, claim_id, action, reviewer, note)
-        return await _record_action(thread_id, claim_id, "reject", payload, reviewer, note)
+        outbox = await _freeze_and_call_mcp(
+            thread_id, claim_id, action, reviewer, note, "record_decision", {
+                "claim_id": claim_id,
+                "decision": "REJECTED",
+                "primary_clause": str(result["primary_clause"]),
+                "payout_amount": 0,
+                "approved_by": reviewer,
+                "idempotency_key": payload["idempotency_key"],
+            },
+        )
+        audit = await _record_action(thread_id, claim_id, "reject", payload, reviewer, note)
+        return {**audit, "outbox_status": outbox["status"]}
 
     if action in {"approve", "edit"}:
         payout_override = selected.get("payout_override")
@@ -463,8 +544,16 @@ async def _write_graph_action(state: AgentState, action: str) -> dict:
             "payout_override": payout_override,
             "idempotency_key": f"{action}-{thread_id}",
         }
-        await _freeze_claim_action(thread_id, claim_id, action, reviewer, note)
-        outbox = _append_mcp_outbox("decisions.jsonl", record)
+        outbox = await _freeze_and_call_mcp(
+            thread_id, claim_id, action, reviewer, note, "record_decision", {
+                "claim_id": claim_id,
+                "decision": result["decision"],
+                "primary_clause": str(result["primary_clause"]),
+                "payout_amount": payout_amount,
+                "approved_by": reviewer,
+                "idempotency_key": record["idempotency_key"],
+            },
+        )
         audit = await _record_action(thread_id, claim_id, action, record, reviewer, note, payout_override)
         payout_status = None
         if result["decision"] == "COVERED" and payout_amount > 0:
@@ -474,7 +563,7 @@ async def _write_graph_action(state: AgentState, action: str) -> dict:
                 "approved_by": reviewer,
                 "idempotency_key": f"payout-{thread_id}",
             }
-            _append_mcp_outbox("payouts.jsonl", payout_record)
+            await _call_mcp_tool("issue_payout", payout_record)
             payout_status = await _record_action(
                 thread_id,
                 claim_id,
@@ -502,8 +591,9 @@ async def _write_graph_action(state: AgentState, action: str) -> dict:
             "documents": documents,
             "idempotency_key": f"documents-{thread_id}",
         }
-        await _freeze_claim_action(thread_id, claim_id, action, reviewer or None, note or None)
-        outbox = _append_mcp_outbox("document_requests.jsonl", record)
+        outbox = await _freeze_and_call_mcp(
+            thread_id, claim_id, action, reviewer or None, note or None, "request_documents", record,
+        )
         audit = await _record_action(thread_id, claim_id, action, record, reviewer or None, note or None)
         return {**audit, "outbox_status": outbox["status"], "documents": documents}
 
@@ -516,8 +606,13 @@ async def _write_graph_action(state: AgentState, action: str) -> dict:
             "note": note,
             "idempotency_key": f"siu-{thread_id}",
         }
-        await _freeze_claim_action(thread_id, claim_id, action, reviewer or None, note or None)
-        outbox = _append_mcp_outbox("siu_referrals.jsonl", record)
+        outbox = await _freeze_and_call_mcp(
+            thread_id, claim_id, action, reviewer or None, note or None, "refer_to_siu", {
+                "claim_id": claim_id,
+                "fraud_indicators": indicators,
+                "idempotency_key": record["idempotency_key"],
+            },
+        )
         audit = await _record_action(thread_id, claim_id, action, record, reviewer or None, note or None)
         return {**audit, "outbox_status": outbox["status"], "fraud_indicators": indicators}
 
@@ -562,7 +657,9 @@ async def health() -> dict:
             await redis.ping(); redis_ok=True; await redis.aclose()
     except Exception:
         redis_ok=False
-    return {"status":"ok" if (DATA_DIR.exists() and mcp_ok) else "degraded","checks":{"mcp":mcp_ok,"redis":redis_ok,"postgres":policy_store is not None,"data_loaded":DATA_DIR.exists(),"llm_key_present":bool(os.getenv("OPENAI_API_KEY"))}}
+    postgres_ok = not DATABASE_URL or policy_store is not None
+    healthy = DATA_DIR.exists() and mcp_ok and redis_ok and postgres_ok
+    return {"status":"ok" if healthy else "degraded","checks":{"mcp":mcp_ok,"redis":redis_ok,"postgres":postgres_ok,"data_loaded":DATA_DIR.exists(),"llm_key_present":bool(os.getenv("OPENAI_API_KEY"))}}
 
 
 def _percentile(values: list[int], percentile: float) -> float:
@@ -780,7 +877,13 @@ async def policy_chat(payload: PolicyChatIn) -> PolicyChatOut:
             answer_source="claim_data",
         )
 
-    hits = await index.search_clauses(safe_question, product=product, k=6)
+    embedding_query = _limit_utf8(safe_question, MAX_EMBEDDING_INPUT_BYTES) if MAX_EMBEDDING_INPUT_BYTES else ""
+    hits = await index.search_clauses(
+        embedding_query if MAX_EMBEDDING_INPUT_BYTES else safe_question,
+        product=product,
+        k=6,
+        use_semantic=MAX_EMBEDDING_INPUT_BYTES > 0,
+    )
     if not hits and not claim_context:
         return PolicyChatOut(
             answer="I could not find a relevant policy clause. Please check the product wording or ask a licensed handler.",
@@ -801,30 +904,35 @@ async def policy_chat(payload: PolicyChatIn) -> PolicyChatOut:
             clauses=hits,
             claim_data=json.dumps(claim_context, ensure_ascii=False) if claim_context else "null",
         )
-        try:
-            completion = await chat_client.chat.completions.create(
-                model=model_name,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0,
-                max_tokens=350,
-            )
-        except Exception as error:
-            logger.warning("Policy Q&A model unavailable; returning retrieved wording: %s", type(error).__name__)
-            fallback_reason = "Chat model unavailable; showing retrieved policy wording instead."
+        projected_cost = _estimated_policy_chat_cost(prompt, embedding_query)
+        if len(prompt.encode("utf-8")) > MAX_POLICY_CHAT_PROMPT_BYTES or projected_cost > MAX_COST_USD_PER_CLAIM:
+            fallback_reason = "Configured per-run cost limit reached; showing retrieved policy wording instead."
+        else:
+            try:
+                completion = await chat_client.chat.completions.create(
+                    model=model_name,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0,
+                    max_tokens=MAX_POLICY_CHAT_COMPLETION_TOKENS,
+                )
+            except Exception as error:
+                logger.warning("Policy Q&A model unavailable; returning retrieved wording: %s", type(error).__name__)
+                fallback_reason = "Chat model unavailable; showing retrieved policy wording instead."
+            else:
+                answer_source = "llm"
+                model_used = completion.model or model_name
+                policy_answer = completion.choices[0].message.content or "The retrieved wording did not produce an answer. Please review the clauses below."
+                if completion.usage:
+                    await _record_llm_usage(
+                        model_used,
+                        completion.usage.prompt_tokens,
+                        completion.usage.completion_tokens,
+                    )
+        if fallback_reason:
             if hits:
                 policy_answer = "Relevant policy wording: " + " ".join(f"[{hit.clause_id}] {hit.text}" for hit in hits[:3])
             elif claim_context:
-                policy_answer = "The chat model is unavailable and no relevant policy wording was retrieved. The structured claim details are shown below."
-        else:
-            answer_source = "llm"
-            model_used = completion.model or model_name
-            policy_answer = completion.choices[0].message.content or "The retrieved wording did not produce an answer. Please review the clauses below."
-            if completion.usage:
-                await _record_llm_usage(
-                    model_used,
-                    completion.usage.prompt_tokens,
-                    completion.usage.completion_tokens,
-                )
+                policy_answer = "The chat model is unavailable or over budget, and no relevant wording was retrieved. The structured claim details are shown below."
     elif hits:
         policy_answer = "Relevant policy wording: " + " ".join(f"[{hit.clause_id}] {hit.text}" for hit in hits[:3])
     elif claim_context:
@@ -904,7 +1012,7 @@ async def run_assessment(claim_id: str) -> TriageResult:
     if claim_graph is None:
         raise HTTPException(503, "LangGraph workflow is not initialized")
     thread_id = f"triage-{claim_id}-{uuid.uuid4().hex[:12]}"
-    config = {"configurable": {"thread_id": thread_id}}
+    config = _graph_config(thread_id)
     started = time.perf_counter()
     _metrics["runs"] += 1
     try:
@@ -945,7 +1053,7 @@ async def triage_stream(claim_id: str) -> AsyncIterator[str]:
         yield f"event: error\ndata: {json.dumps({'message': 'LangGraph workflow is not initialized'})}\n\n"
         return
     thread = f"triage-{claim_id}-{uuid.uuid4().hex[:12]}"
-    config = {"configurable": {"thread_id": thread}}
+    config = _graph_config(thread)
     started = time.perf_counter()
     _metrics["runs"] += 1
 
@@ -1025,7 +1133,7 @@ async def triage(claim_id: str) -> StreamingResponse:
 
 
 def _graph_config(thread_id: str) -> dict:
-    return {"configurable": {"thread_id": thread_id}}
+    return {"configurable": {"thread_id": thread_id}, "recursion_limit": MAX_STEPS}
 
 
 async def _validate_graph_resume(
