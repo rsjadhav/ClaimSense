@@ -1,2 +1,3 @@
 {"claim_id": "CLM-20260013", "fraud_indicators": ["a", "b", "c"], "idempotency_key": "siu-triage-CLM-20260013-449094661633", "timestamp": "2026-12-21T13:47:23.499124+00:00"}
 {"claim_id": "CLM-20260001", "fraud_indicators": ["a", "b"], "idempotency_key": "siu-verify", "timestamp": "2026-12-21T15:15:37.459131+00:00"}
+{"claim_id": "CLM-20260011", "fraud_indicators": ["b", "c"], "idempotency_key": "siu-triage-CLM-20260011-483e90a88a10", "timestamp": "2026-12-22T07:40:14.508423+00:00"}

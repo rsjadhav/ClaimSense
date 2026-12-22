@@ -62,6 +62,17 @@ const API = import.meta.env.VITE_API_BASE_URL || '/api';
 const TOKEN_KEY = 'claimsense_access_token';
 const formatInr = (amount: number | null | undefined = 0) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount ?? 0);
 
+async function readJson<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(response.ok
+      ? 'The API returned an invalid response.'
+      : `API unavailable (${response.status}).`);
+  }
+}
+
 async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   const token = localStorage.getItem(TOKEN_KEY);
@@ -90,7 +101,7 @@ function Login({ onLogin }: { onLogin: (token: string, user: AuthUser) => void }
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       });
-      const body = await response.json();
+      const body = await readJson<{ access_token: string; user: AuthUser; detail?: string }>(response);
       if (!response.ok) throw new Error(body.detail || `Login failed (${response.status})`);
       onLogin(body.access_token, body.user);
     } catch (requestError) {
@@ -613,8 +624,9 @@ export default function App() {
       setCheckingAuth(false);
     } else {
       apiFetch(`${API}/auth/me`)
-        .then(response => response.ok ? response.json() : null)
+        .then(response => response.ok ? readJson<AuthUser>(response) : null)
         .then(setUser)
+        .catch(() => setUser(null))
         .finally(() => setCheckingAuth(false));
     }
     return () => window.removeEventListener('claimsense-auth-expired', logoutExpired);
