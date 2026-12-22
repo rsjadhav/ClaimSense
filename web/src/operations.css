@@ -11,6 +11,10 @@
 }
 
 .ops-refresh-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-height: 38px;
   padding: 0 13px;
   border: 1px solid var(--line);
@@ -22,6 +26,13 @@
 
 .ops-refresh-button:hover {
   border-color: var(--nav);
+}
+
+.ops-refresh-button:focus-visible,
+.queue-filter select:focus-visible,
+.search:focus-within {
+  outline: 3px solid #9ed9cd;
+  outline-offset: 2px;
 }
 
 .ops-dashboard {

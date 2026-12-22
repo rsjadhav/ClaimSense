@@ -273,6 +273,7 @@ function Queue({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
   const [claims, setClaims] = useState<Claim[]>([]);
   const [product, setProduct] = useState('MOTOR');
   const [search, setSearch] = useState('');
+  const [actionFilter, setActionFilter] = useState('all');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -285,17 +286,33 @@ function Queue({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
   }, [product]);
 
   const visible = useMemo(() => claims
-    .filter(claim => `${claim.claim_id} ${claim.claim_type} ${claim.product}`.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => a.claim_id.localeCompare(b.claim_id)), [claims, search]);
+    .filter(claim => {
+      const matchesSearch = `${claim.claim_id} ${claim.claim_type} ${claim.product}`.toLowerCase().includes(search.toLowerCase());
+      const matchesAction = actionFilter === 'all'
+        || (actionFilter === 'frozen' ? claim.workflow_frozen : claim.human_intervention === {
+          handler: 'Handler approval',
+          documents: 'Request documents',
+          siu: 'SIU referral',
+        }[actionFilter]);
+      return matchesSearch && matchesAction;
+    })
+    .sort((a, b) => a.claim_id.localeCompare(b.claim_id)), [claims, search, actionFilter]);
   const interventionCount = claims.filter(claim => claim.human_intervention && !claim.workflow_frozen).length;
+  const frozenCount = claims.filter(claim => claim.workflow_frozen).length;
+  const actionCounts = {
+    handler: claims.filter(claim => !claim.workflow_frozen && claim.human_intervention === 'Handler approval').length,
+    documents: claims.filter(claim => !claim.workflow_frozen && claim.human_intervention === 'Request documents').length,
+    siu: claims.filter(claim => !claim.workflow_frozen && claim.human_intervention === 'SIU referral').length,
+  };
 
   return (
     <Shell user={user} onLogout={onLogout} assistantProduct={product === 'ALL' ? undefined : product}>
-      <header className="topbar"><div><p className="kicker">Claims operations</p><h1>Open claims</h1></div><div className="topbar-summary"><span><b>{claims.length}</b> open</span><span><b>{interventionCount}</b> need review</span><button className="avatar">RS</button></div></header>
+      <header className="topbar"><div><p className="kicker">Claims operations</p><h1>Open claims</h1></div><div className="topbar-summary"><span><b>{claims.length}</b> in this queue</span><span><b>{interventionCount}</b> need action</span><span><b>{frozenCount}</b> frozen</span><span className="avatar" title={user.username} aria-label={`Signed in as ${user.username}`}>{user.username.slice(0, 2).toUpperCase()}</span></div></header>
       <section className="workspace">
-        <div className="toolbar"><div className="segmented"><button className={product === 'MOTOR' ? 'active' : ''} onClick={() => setProduct('MOTOR')}>MOTOR focus</button><button className={product === 'ALL' ? 'active' : ''} onClick={() => setProduct('ALL')}>All products</button></div><label className="search"><Search size={16}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search claim or type"/></label></div>
+        <div className="toolbar"><div className="segmented"><button className={product === 'MOTOR' ? 'active' : ''} onClick={() => setProduct('MOTOR')}>MOTOR focus</button><button className={product === 'ALL' ? 'active' : ''} onClick={() => setProduct('ALL')}>All products</button></div><label className="queue-filter"><span>Next step</span><select aria-label="Filter by next step" value={actionFilter} onChange={event => setActionFilter(event.target.value)}><option value="all">All next steps · {claims.length}</option><option value="handler">Handler approval · {actionCounts.handler}</option><option value="documents">Request documents · {actionCounts.documents}</option><option value="siu">SIU referral · {actionCounts.siu}</option><option value="frozen">Frozen · {frozenCount}</option></select></label><label className="search"><Search size={16}/><input aria-label="Search claim ID, type, or product" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search claim ID or type"/></label></div>
+        <div className="queue-result-count" role="status">Showing {visible.length} of {claims.length} claims</div>
         <div className="queue-table">
-          <div className="queue-head"><span>CLAIM</span><span>TYPE</span><span>CLAIMED</span><span>INCIDENT</span><span>HUMAN INTERVENTION</span><span/></div>
+          <div className="queue-head"><span>CLAIM</span><span>TYPE</span><span>CLAIMED</span><span>INCIDENT</span><span>NEXT STEP</span><span/></div>
           {loading ? <div className="empty-row">Loading open claims...</div> : visible.map(claim => (
             <Link className="queue-row" to={`/claims/${claim.claim_id}`} key={claim.claim_id}>
               <div><b>{claim.claim_id}</b><small>{claim.product}</small></div>
@@ -306,7 +323,7 @@ function Queue({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
               <ChevronRight size={18}/>
             </Link>
           ))}
-          {!loading && visible.length === 0 && <div className="empty-row">No claims match this view.</div>}
+          {!loading && visible.length === 0 && <div className="empty-row">No claims match these filters. Adjust the product, next step, or search.</div>}
         </div>
       </section>
     </Shell>
@@ -582,7 +599,7 @@ function WorkflowPopup({ steps, events, streamState, onClose }: {
   const activeStep = [...events].reverse().find(event => event.event === 'status')?.data?.step;
   const activeIndex = steps.indexOf(activeStep);
   const finalStatus = [...events].reverse().find(event => event.event === 'done')?.data?.status;
-  const completed = streamState !== 'running' && finalStatus !== undefined && finalStatus !== 'error';
+  const completed = ['complete', 'stopped'].includes(streamState) && finalStatus !== undefined && finalStatus !== 'error';
   const interruptedStep = [...events].reverse().find(event => event.event === 'interrupt')?.data?.kind;
   const pendingActions = streamState === 'waiting'
     ? [...events].reverse().find(event => event.event === 'interrupt')?.data?.actions as string[] | undefined
@@ -620,7 +637,7 @@ function WorkflowPopup({ steps, events, streamState, onClose }: {
           {events.filter(event => event.event === 'error').map((event, index) => <p className="workflow-error" key={index}>{event.data?.message || 'Workflow failed.'}</p>)}
         </div>
         <footer className="workflow-dialog-footer">
-          <span>{completed ? pendingActions?.length ? 'Graph checkpoint paused for a handler choice. Close to refresh claim details.' : 'Action node completed. Close to refresh claim details.' : streamState === 'error' ? 'Execution failed. Close to refresh claim details.' : 'This window can be closed when execution finishes.'}</span>
+          <span>{streamState === 'waiting' ? 'Graph checkpoint paused for a handler choice. Close to refresh claim details.' : completed ? 'Action node completed. Close to refresh claim details.' : streamState === 'error' ? 'Execution failed. Close to refresh claim details.' : 'This window can be closed when execution finishes.'}</span>
           <button onClick={onClose} disabled={streamState === 'running'}>Close and refresh claim</button>
         </footer>
       </section>
@@ -690,16 +707,17 @@ function Ops({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
   }).format(amount ?? 0);
   return <Shell user={user} onLogout={onLogout}>
     <header className="topbar">
-      <div><p className="kicker">System health</p><h1>Operations</h1></div>
+      <div><p className="kicker">Management overview</p><h1>Operations</h1></div>
       <div className="ops-header-actions">
         <span className="ops-updated" aria-live="polite">
           {lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : loading ? 'Loading live data…' : 'No live data'}
         </span>
-        <button className="ops-refresh-button" type="button" onClick={() => setRefreshKey(key => key + 1)}>Refresh now</button>
+        <button className="ops-refresh-button" type="button" onClick={() => setRefreshKey(key => key + 1)}><RotateCcw size={15}/>Refresh now</button>
       </div>
     </header>
     <section className="workspace ops-dashboard">
       {loadError && <p className="ops-load-error" role="alert">{loadError}{metrics && claimsStatus ? ' Showing the last successfully loaded data.' : ''}</p>}
+      <ClaimStatusChart status={claimsStatus} loading={loading}/>
       <section className="ops-section" aria-labelledby="workflow-performance-heading">
         <div className="ops-section-heading">
           <div>
@@ -746,22 +764,32 @@ function Ops({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
           {' '}Elapsed time ends when the workflow returns a result or pauses for handler action.
         </p>
       </section>
-      <ClaimStatusChart status={claimsStatus} loading={loading}/>
     </section>
   </Shell>;
 }
 
 function ClaimStatusChart({ status, loading }: { status: any; loading: boolean }) {
   const decisions = status?.decision_counts as Record<string, number> | undefined;
+  const statusCounts = status?.status_counts as Record<string, number> | undefined;
   const rows = Object.entries(decisions || {});
   const maximum = Math.max(1, ...rows.map(([, count]) => count));
+  const awaitingHandler = Object.entries(statusCounts || {}).reduce(
+    (total, [name, count]) => name.startsWith('awaiting_') ? total + count : total,
+    0,
+  );
+  const documentAndSiuFollowUps = (statusCounts?.awaiting_documents || 0) + (statusCounts?.awaiting_siu_review || 0);
   return (
     <section className="panel live-claims">
       <div className="ops-claim-heading">
-        <div><h2>Live claim status</h2><p>Current workflow decisions and handler queues.</p></div>
+        <div><h2>Portfolio overview</h2><p>Current claim volume and work waiting on a handler.</p></div>
         <b>{status ? `${status.total_claims} claims · updated ${new Date(status.updated_at).toLocaleTimeString()}` : loading ? 'Loading…' : 'No status data'}</b>
       </div>
-      <div className="claim-status-summary">{Object.entries(status?.status_counts || {}).map(([name, count]) => <div key={name}><span>{name.replaceAll('_', ' ')}</span><b>{count as number}</b></div>)}</div>
+      <div className="ops-backlog-strip" aria-label="Claim workload summary">
+        <div><small>Claims tracked</small><b>{status?.total_claims ?? '—'}</b><span>Across all products</span></div>
+        <div><small>Awaiting handler</small><b>{status ? awaitingHandler : '—'}</b><span>Approval, documents, or SIU review</span></div>
+        <div><small>Documents / SIU</small><b>{status ? documentAndSiuFollowUps : '—'}</b><span>Follow-up work still required</span></div>
+      </div>
+      <div className="claim-status-summary" aria-label="Claims by workflow status">{Object.entries(statusCounts || {}).map(([name, count]) => <div key={name}><span>{name.replaceAll('_', ' ')}</span><b>{count as number}</b></div>)}</div>
       <div className="status-chart" role="img" aria-label="Claim counts by current triage assessment">
         {rows.map(([name, count]) => <div className="status-bar-row" key={name}>
           <span>{name.replaceAll('_', ' ')}</span><div><i style={{ width: `${(count / maximum) * 100}%` }}/></div><b>{count}</b>
