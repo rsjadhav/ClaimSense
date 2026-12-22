@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Literal
+
 from pydantic import BaseModel, Field
 
 Decision = Literal["COVERED", "NOT_COVERED", "NEEDS_INFO", "REFER_SIU"]
@@ -16,6 +17,7 @@ class ClaimSummary(BaseModel):
     status: str
     claimed_amount: int | None = None
     human_intervention: str = "Review required"
+    workflow_frozen: bool = False
 
 class ClaimDetail(ClaimSummary):
     claimant_statement: str
@@ -123,3 +125,6 @@ class PolicyChatOut(BaseModel):
     citations: list[str] = Field(default_factory=list)
     sources: list[ClauseHit] = Field(default_factory=list)
     claim: ClaimAssistantDetails | None = None
+    answer_source: Literal["llm", "retrieval", "claim_data", "no_match"]
+    model_used: str | None = None
+    model_fallback_reason: str | None = None

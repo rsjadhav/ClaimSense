@@ -1,0 +1,179 @@
+.ops-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ops-updated,
+.ops-section-heading > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ops-refresh-button {
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.ops-refresh-button:hover {
+  border-color: var(--nav);
+}
+
+.ops-dashboard {
+  display: grid;
+  gap: 18px;
+}
+
+.ops-section,
+.live-claims {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+}
+
+.ops-section-heading,
+.ops-claim-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.ops-section-heading h2,
+.ops-claim-heading h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.ops-section-heading p,
+.ops-claim-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ops-section-heading > span {
+  white-space: nowrap;
+}
+
+.metric-grid.ops-metric-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ops-metric-card {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.ops-metric-card small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ops-metric-card b {
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+  font-family: 'Manrope', sans-serif;
+  font-size: 25px;
+}
+
+.ops-metric-card p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ops-sample-note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ops-load-error {
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid #efd0cd;
+  border-radius: 7px;
+  background: #fff5f4;
+  color: #874b48;
+  font-size: 13px;
+}
+
+.ops-claim-heading {
+  align-items: center;
+}
+
+.ops-claim-heading > b {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
+}
+
+.ops-empty-state {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .metric-grid.ops-metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .ops-header-actions {
+    align-items: flex-end;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .ops-updated {
+    font-size: 10px;
+  }
+
+  .ops-section,
+  .live-claims {
+    padding: 15px;
+  }
+
+  .ops-section-heading {
+    flex-direction: column;
+  }
+
+  .metric-grid.ops-metric-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ops-claim-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ops-claim-heading > b {
+    text-align: left;
+  }
+
+  .status-bar-row {
+    grid-template-columns: 95px minmax(0, 1fr) 24px;
+    gap: 7px;
+  }
+}

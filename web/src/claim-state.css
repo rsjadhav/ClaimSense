@@ -1,0 +1,101 @@
+.intervention.frozen {
+  background: #e8eceb;
+  color: #475b57;
+}
+
+.detail-layout {
+  padding-bottom: 110px;
+}
+
+.action-card {
+  display: grid;
+  gap: 10px;
+}
+
+.action-card .panel-heading {
+  margin-bottom: 0;
+}
+
+.action-card p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.action-card label {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.action-card input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: 0;
+}
+
+.action-card input:focus {
+  border-color: #77aa9e;
+}
+
+.action-card .primary-action,
+.action-card .reject {
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  justify-content: center;
+}
+
+.action-card .reject {
+  padding: 0 12px;
+  border: 1px solid #decaca;
+  border-radius: 6px;
+}
+
+.claim-frozen-banner,
+.action-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 34px 0;
+  padding: 12px 14px;
+  border: 1px solid #d5e0dc;
+  border-left: 4px solid var(--nav);
+  border-radius: 7px;
+  background: #f5f8f6;
+  color: var(--ink);
+}
+
+.claim-frozen-banner > div {
+  display: grid;
+  gap: 3px;
+}
+
+.claim-frozen-banner span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.action-error {
+  margin: 12px 0;
+  border-color: #efd0cd;
+  border-left-color: var(--red);
+  background: #fff5f4;
+  color: #874b48;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 700px) {
+  .claim-frozen-banner {
+    margin: 12px 14px 0;
+  }
+}

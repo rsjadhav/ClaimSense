@@ -75,6 +75,8 @@ def test_policy_chat_returns_claim_details_from_claim_id(monkeypatch):
     assert result.answer == "Claim details retrieved."
     assert result.citations == []
     assert result.claim is not None
+    assert result.answer_source == "claim_data"
+    assert result.model_used is None
     assert result.claim.claim_id == "CLM-20260017"
     assert result.claim.vehicle["make_model"] == "Kia Seltos"
     assert result.claim.claimed_amount == 86000
@@ -83,3 +85,43 @@ def test_policy_chat_returns_claim_details_from_claim_id(monkeypatch):
     assert "[REDACTED_AADHAAR]" in result.claim.claimant_statement
     assert "2885 1420 6111" not in result.claim.claimant_statement
     assert "TXWDY3683J" not in result.claim.claimant_statement
+
+
+def test_policy_question_uses_chat_model_and_records_provider_usage(monkeypatch):
+    from types import SimpleNamespace
+
+    from api.app import main
+    from api.app.contracts import PolicyChatIn
+
+    usage_records: list[tuple[str, int, int]] = []
+
+    class FakeCompletions:
+        async def create(self, **kwargs):
+            assert kwargs["model"] == "gpt-4o-mini"
+            return SimpleNamespace(
+                model="gpt-4o-mini-2024-07-18",
+                choices=[SimpleNamespace(message=SimpleNamespace(content="The wording confirms flood cover."))],
+                usage=SimpleNamespace(prompt_tokens=42, completion_tokens=8),
+            )
+
+    class FakeChatClient:
+        chat = SimpleNamespace(completions=FakeCompletions())
+
+    async def record_usage(model: str, request_tokens: int, response_tokens: int):
+        usage_records.append((model, request_tokens, response_tokens))
+
+    monkeypatch.setattr(main, "chat_client", FakeChatClient())
+    monkeypatch.setattr(main.index, "semantic_store", None)
+    monkeypatch.setattr(main, "_record_llm_usage", record_usage)
+
+    result = asyncio.run(
+        main.policy_chat(
+            PolicyChatIn(question="Does the MOTOR policy cover flood damage?", product="MOTOR")
+        )
+    )
+
+    assert result.answer == "The wording confirms flood cover."
+    assert result.answer_source == "llm"
+    assert result.model_used == "gpt-4o-mini-2024-07-18"
+    assert result.model_fallback_reason is None
+    assert usage_records == [("gpt-4o-mini-2024-07-18", 42, 8)]
