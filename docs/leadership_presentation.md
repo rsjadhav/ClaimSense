@@ -1,6 +1,5 @@
 # ClaimSense | Leadership Review
 
-10 slides maximum · rubric weights total 93 points
 
 ---
 
